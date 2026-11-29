@@ -2,6 +2,16 @@
 
 Статус: авторская директива, проектный протокол; не RESULT, не готовая VM, не утверждённая грамматика. Источники: [#18/7202378622](https://github.com/netkeep80/html_rvm/issues/18#issuecomment-7202378622), [#29/7202383209](https://github.com/netkeep80/html_rvm/issues/29#issuecomment-7202383209). Исполнение PC0–PC4 после V1–V3; инвентаризация ниже подготовлена без запуска параллельной реализации.
 
+## Актуальная дельта — PJ-R1 / 29.11.2026
+
+Полная постановка и gate: [Issue #18](https://github.com/netkeep80/html_rvm/issues/18), консолидированная программа PJ-R1; авторские уточнения PJ-01…PJ-08 сохранены там. PC0 actual oracle 5/5 cases, 32/32 assertions (28 semantic CHECKs), [baseline](pc0/BASELINE.md). E1/E2/J1 #41/#42/#44 и PC2-A1/A2 #49/#51 MERGED (bounded profiles); Studio #53 MERGED, exact main `92b27f4aaa59d76e6dd3ac6af5b87336c6a06976`, both postmerge workflows SUCCESS. #.json уже анализировался в #50, полная parity/dependency closure не установлена. Прежние инвентаризационные статусы ниже исторические.
+
+Перед расширением PC3 — один scoped PJ-A…PJ-D gate: (A) агрегирующая структура vs ссылочная, уникальность rooted typed path, distinguish occurrence/address/target/value/persistent identity; (B) tuple vs container, witness p_i=D(parent,i), r_i=D(p_i,v_i), conditional 2n and count L/U/ΔU, competing encodings and separate MO/MTS analysis; (C) partial V, lossless G, admitted C, import/roundtrip, null/absence/empty/order and alias/cycles; (D) local mutation/identity partition/rollback with equal arrays, explicit ALIAS/COPY/VIEW, reindex/move. Existing R0 fresh N/P and PC2 protections are baseline, not a proven defect or universal minimality result.
+
+Mandatory discriminator: equal arrays A/B initially have equal JSON projection; mutate A[1], B stays unchanged under independent occurrence semantics, compare explicit ALIAS. JSON roundtrip alone insufficient. Check nested null/empty/repeated arrays, typed key vs index, root identity, duplicate-key parser policy and sharing. For every witness document expected/observed V/C, identity/alias partition, path, effects and L/U/ΔU boundaries. Independent audit and author decision; preserve earlier open obligations, explicit scoped defer if not needed by PC3. No production changes authorized by this plan.
+
+PC3/PC4 retain historical corpus, comparison and compactness criteria; record PJ regression coverage within declared scope. PJ-E (ANet Memory / local RAG) follows PC4 as separate research, not a legacy parity gate.
+
 ## Различать три представления
 
 V — обычные данные JSON (частичная проекция значения), G — точный lossless codec полного состояния N/P, C — компактная человекочитаемая исполняемая JSON-проекция МО. C задаёт денотацию в МО и обратную проекцию на явно определённом профиле (roundtrip до заявленной эквивалентности с сохранением всех наблюдаемых особенностей). Отдельно исследовать ambiguity/escaping, missing/null, order, literal/ref/invocation, VIEW/EXEC, отражение и самоизменение. Не объявлять JSON-дерево или tagged N/P таблицу языком C. Не вводить сценарный JS helper или список R0 операций вместо математической структуры; общая библиотека допустима только как объявленная часть профиля с явной семантикой, без скрытых программных определений.
