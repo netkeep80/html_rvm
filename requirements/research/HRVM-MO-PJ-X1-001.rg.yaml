@@ -1,0 +1,9 @@
+format: repo-guard/requirement-v1
+id: HRVM-MO-PJ-X1-001
+normative: "### HRVM-MO-PJ-X1-001 — The isolated PJ-X1 research witness MUST implement the bounded preregistered scope of issue #55, D1/D2 and comment 7262691594: verify R0 occurrence identity under reindex/rebind, relation-over-P and explicit ALIAS, same-value no-op, equal-V identity permutation and external allocator rejection independently of semantic rollback; compare small dense scalar-array edits to ordinary array operations with stable P and lifecycle observations; discriminate proposed S0/S1 sparse coordinate endpoint and membership lifetimes using a bounded model without dense allocation. The witness MUST preserve scope and accounting boundaries, distinguish R0 observations from sparse extension predictions, and MUST NOT imply complete PJ acceptance, universal minimality or equivalence, production runtime change or PC3 authorization."
+lifecycle: { accepted: false, current: false, published: false }
+relations:
+  - predicates: [ derives_from ]
+    target: { kind: requirement, id: HRVM-MO-REF-001 }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "tests/pj-x1.test.mjs" }
