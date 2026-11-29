@@ -1,5 +1,25 @@
 # План проекта и контроль непрерывности
 
+## Актуальный маршрут — 29.11.2026 · PJ-R1
+
+Источник и полная программа: [Issue #18](https://github.com/netkeep80/html_rvm/issues/18), раздел «Актуальная консолидированная программа — PJ-R1 / 29.11.2026». Исторические записи ниже сохранены; этот маршрут имеет приоритет над их устаревшими статусами, но не изменяет принятую математическую authority.
+
+- BASE main `92b27f4aaa59d76e6dd3ac6af5b87336c6a06976`, TREE `8a23ea4ca311ec86ea6dfe8de1c1363fadf09853`. PC0 #38, PC1 E1/E2 #41/#42, J1 #44, unified Studio #46, PC2 A1 #49, A2 #51, Studio R2 #53 MERGED. E2/J1 bounded; general PC1 completeness OPEN. #53 postmerge Pages 46134370862 and contract 46134370858 SUCCESS.
+- **NEXT: PJ-A…PJ-D**, один ограниченный исследовательский срез до расширения семантики PC3: агрегирующая структура vs ссылочная асеть, уникальность вхождения из типизированного корневого пути, дедупликация без неявного ALIAS, условная гипотеза двух дуплетов, V/G/C и операционное сохранение идентичностей. Сначала analysis/design и существующие регрессии, затем минимальные witnesses; independent audit и отдельное авторское решение. Не менять R0/J1/PC2 без конкретного контрпримера и отдельной ревизии. Read-only corpus analysis допустим внутри среза; отдельной реализации PC3 до gate нет. Не требовать универсальной теоремы для ограниченного профиля: явное авторское defer с границей допустимо.
+- **PC3**: actual pinned performance.json / #.json dependency closure, PrepareFullReport, расчёты, отчёты, XML, throw/catch, file/host adapters; PJ fixtures как регрессии профиля.
+- **PC4**: полный объявленный comparative scope, actual old/new execution, identity/alias/context/effects, строгая агрегатная minified UTF-8 компактность и читаемость, approved intentional differences, independent audit / author acceptance.
+- Только после PC4 V4/V5; отдельный перспективный PJ-E: ANet Memory / локальный RAG / ИИ, с provenance и context projections; HTML DBMS через DocumentPort/host authorization. Не prerequisite legacy parity. Не публиковать приватный корпус.
+- Дуплетная асеть не сводится к классическому графу. Гипотезы пути и двух дуплетов — OPEN, не новая нормативная семантика.
+
+### Уточнение PJ-09…PJ-11 — авторская дельта 29.11.2026
+
+- PJ-09 (A/B/C/D): общий механизм адресуемого контейнера, K_object=String, K_array={0,…,size−1}, независимое size∈N₀; size не обычный member. Различать null, hole, unbound и out-of-bounds, хвостовые holes, ключ "0"/индекс 0. Strict V отклоняет holes; densifying V — отдельная исследовательская политика с потерей информации; G сохраняет различия. Разреженный внутренний контейнер не стандартный JSON array.
+- PJ-10 (A/B/C/D): математическая денотация без обязательной материализации; виртуальные адреса/дуплеты, явные отношения и гибриды. Проверять decode(exec_H(h,op)) ≃ exec_MO(decode(h),op) только в объявленной области наблюдений. Раздельно считать L, уникальные U, ΔU, виртуальные/вычисляемые идентичности, материализованные записи, bytes/time, index/I/O/projection. size=10^9, два далёких индекса; диапазон может быть описан O(1) словами при фиксированной разрядности, sparse O(k) записей, обычный плотный JSON требует n элементов; не универсальный benchmark.
+- PJ-11: МТС (апамять/ассоциативная архитектура), МО (собственная семантика и агрегирующие Natural JSON проекции на классической архитектуре), асеть дуплетов (кандидат математического интерфейса/обмена) различать. Не требовать физического промежуточного слоя, не объявлять эквивалентность МТС/МО или выигрыш доказанным. LinksPlatform/Data.Doublets — внешний кандидат, не dependency; отдельная проверка отображения идентичностей, canonicalization/occurrence, cycles, context, rollback, authorization. V4/V5 только после PC4; затем отдельный PJ-E и HTML DBMS через контролируемые интерфейсы.
+- Gate: малые эталонные witnesses, typed paths/identity lifetimes, relation-over-relation, COPY/ALIAS/VIEW, reflection, contexts, exact rollback, V/G/C/import, out-of-image rejection/materialization. PASS_SCOPED / COUNTEREXAMPLE / UNKNOWN / OUT_OF_SCOPE; independent audit and author decision. До этого PC3 implementation не начинать. Полная постановка и исходные авторские цитаты — #18; никакой новой семантической authority.
+
+PC2 Studio #52 CLOSED, #53 AUTHOR_ACCEPTED · MERGED · PUBLISHED 01.19; [итоговое свидетельство](https://github.com/netkeep80/html_rvm/issues/52#issuecomment-7261722791), [ANet g117](https://github.com/netkeep80/html_rvm/issues/18#issuecomment-7261723701).
+
 ## Актуальный маршрут — 26.11.2026 · авторская дельта
 
 Источник: [Issue #18 / 7202378622](https://github.com/netkeep80/html_rvm/issues/18#issuecomment-7202378622), [handoff #29 / 7202383209](https://github.com/netkeep80/html_rvm/issues/29#issuecomment-7202383209). Эта дельта задаёт порядок следующих работ; исторические результаты, RESEARCH-PLAN-R2, D1/A/B OPEN/BLOCK, G05-E, I4/I5 и исходные доказательные обязательства сохраняются. Старые статусы ниже — исторические записи, не актуальный порядок выполнения.
