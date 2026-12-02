@@ -9,5 +9,15 @@ relations:
     target: { kind: artifact, path: "research/pc3-oracle-a/README.md" }
   - predicates: [ implemented_by ]
     target: { kind: artifact, path: "research/pc3-oracle-a/run.sh" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc3-oracle-a/fsdiff.py" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc3-oracle-a/hooks.inc" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc3-oracle-a/instrument.py" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc3-oracle-a/report.py" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc3-oracle-a/runner.inc" }
   - predicates: [ verified_by ]
     target: { kind: artifact, path: ".github/workflows/pc3-oracle-a.yml" }
