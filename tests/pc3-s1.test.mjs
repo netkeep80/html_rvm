@@ -61,3 +61,41 @@ for(const c of fixtures)test("PC3-S1 "+c.id,()=>{
   }
   if(c.id==="G10")assert.equal(events.length,1);
 });
+
+// R2: P2-01. Use the actual ALIAS controller, not an injected approximation.
+for (const [id, alias, index, lvalue, diagnostic] of [
+  ["D01",true,2,false,"PC3_MATERIALIZATION_OVERLAP"],
+  ["D02",true,2,true,"PC3_MATERIALIZATION_OVERLAP"],
+  ["D03",false,2,false,null],
+  ["D04",true,0,false,null]
+]) test("PC3-S1 R2 "+id+" structural ancestor ALIAS",()=>{
+  const ref = address => ({$ref:address});
+  const operations = alias ? [{$obj:ref("$ent/A"),$rel:"ALIAS",$sub:ref("$ent/B")}] : [];
+  operations.push(lvalue
+    ? {$obj:9,$rel:"=",$sub:ref("$ent/A/S/2")}
+    : {$obj:index,$rel:"get",$sub:ref("$ent/A/S")});
+  const session=createPC2A1Session({A:{S:[7]},B:null,$rel:operations});
+  const a=find(session,root(session),"A")[1].target;
+  const [sId,sRel]=find(session,a,"S");
+  const [pId,pRel]=find(session,sRel.target,0);
+  const before=snapshotPC2A1Session(session);
+  const run=exec(session);
+  assert.equal(run.diagnostic,diagnostic);
+  if(alias)assert.ok(run.attemptedTrace.some(e=>e.op==="alias"));
+  if(diagnostic){
+    assert.equal(snapshotPC2A1Session(run.session),before);
+    assert.deepEqual(run.committedTrace,[]);
+    assert.ok(!run.attemptedTrace.some(e=>e.op==="pc3-materialize"));
+    return;
+  }
+  const state=run.session.state.mo;
+  const expected=alias?[7]:[7,null,null];
+  assert.deepEqual(projectPlainJSON(state,find(run.session,root(run.session),"A")[1].target),{S:expected});
+  assert.deepEqual(projectPlainJSON(state,find(run.session,root(run.session),"B")[1].target),alias?{S:[7]}:null);
+  assert.equal(run.result,alias?7:null);
+  assert.deepEqual(state.relations.get(sId),sRel);
+  assert.deepEqual(state.relations.get(pId),pRel);
+  const events=run.committedTrace.filter(e=>e.op==="pc3-materialize");
+  assert.equal(events.flatMap(e=>e.actions??[]).filter(a=>a.op==="createRelation").length,alias?0:2);
+  if(alias)assert.deepEqual(find(run.session,root(run.session),"A")[1].target,find(run.session,root(run.session),"B")[1].target);
+});

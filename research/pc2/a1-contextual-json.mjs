@@ -519,6 +519,21 @@ function pc3UniqueOwner(tx, slot, owner, ancestor = false) {
   if (!ancestor && tx.capability && !tx.capability.ownedN.has(owner.id)) reject("ITERATOR_FOREIGN_WRITE");
   const incoming = [...tx.state.mo.relations.values()].filter(r => r.bound && sameEndpoint(r.target, owner));
   if (incoming.length !== 1) reject("PC3_MATERIALIZATION_OVERLAP");
+  return incoming[0];
+}
+
+// Follow structural ownership, not the lexical address used to reach S.
+// A get reached through a context role still has the same structural ancestors.
+function pc3UniqueStructuralAncestry(tx, slot, owner) {
+  const seen = new Set([owner.id]);
+  let incoming = pc3UniqueOwner(tx, slot, owner);
+  while (incoming.owner.sort === "N" &&
+      (incoming.label.kind === "key" || incoming.label.kind === "index")) {
+    const parent = incoming.owner;
+    if (seen.has(parent.id)) reject("PC3_MATERIALIZATION_OVERLAP");
+    seen.add(parent.id);
+    incoming = pc3UniqueOwner(tx, slot, parent, true);
+  }
 }
 
 function pc3Reserve(tx, count) {
@@ -540,7 +555,7 @@ function pc3Materialize(tx, slot, label, ancestors = []) {
     return member;
   }
   if (array && label.value >= MATERIALIZATION_LIMIT) reject("MATERIALIZATION_LIMIT");
-  pc3UniqueOwner(tx, slot, owner);
+  pc3UniqueStructuralAncestry(tx, slot, owner);
   for (const ancestor of ancestors) {
     const target = readRelation(tx, ancestor).target;
     pc3UniqueOwner(tx, ancestor, target, true);
