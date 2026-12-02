@@ -1275,6 +1275,10 @@ function primitiveS3(tx,frameId,name) {
     if(typeof a==="string"){
       if(!/^[\t\n\r ]*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?[\t\n\r ]*$/.test(a))reject("NUMERIC_TEXT");
       v=Number(a);
+      // Conservative decimal-text underflow boundary; typed binary64 operands
+      // retain their full finite domain. A zero significand is exact zero.
+      if (/[1-9]/.test(a.split(/[eE]/)[0]) && Math.abs(v)<=2**-1022)
+        reject("NUMERIC_RANGE");
     }else if(typeof a==="number")v=numericValue(a,at);
     else if(typeof a==="boolean")v=Number(a);
     else v=legacySize(a);

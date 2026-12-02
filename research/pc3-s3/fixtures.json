@@ -432,5 +432,47 @@
     "source": "{\"S\":[1],\"$rel\":[{\"$obj\":{\"a\":null,\"b\":null},\"$rel\":\"=\"},{\"$rel/a\":{\"$rel\":\"union\",\"$obj\":2,\"$sub\":{\"$ref\":\"$ent/S\"}},\"$rel/b\":1}]}",
     "new": "H_UNPROVEN_INTERFERENCE",
     "old": "NOT_RUN"
+  },
+  {
+    "id": "R2-01",
+    "source": "{\"$obj\":\"1e-999\",\"$rel\":\"float\"}",
+    "new": "NUMERIC_RANGE",
+    "old": "THROW"
+  },
+  {
+    "id": "R2-02",
+    "source": "{\"$obj\":\"1e-310\",\"$rel\":\"float\"}",
+    "new": "NUMERIC_RANGE",
+    "old": "THROW"
+  },
+  {
+    "id": "R2-03",
+    "source": "{\"$obj\":\"2.2250738585072012e-308\",\"$rel\":\"float\"}",
+    "new": "NUMERIC_RANGE",
+    "old": "THROW"
+  },
+  {
+    "id": "R2-04",
+    "source": "{\"$obj\":\"0e-999\",\"$rel\":\"float\"}",
+    "new": "OK",
+    "old": "OK",
+    "R": 0,
+    "Rtag": "float"
+  },
+  {
+    "id": "R2-05",
+    "source": "{\"$obj\":\"1e-307\",\"$rel\":\"float\"}",
+    "new": "OK",
+    "old": "OK",
+    "R": 1e-307,
+    "Rtag": "float"
+  },
+  {
+    "id": "R2-06",
+    "source": "{\"$obj\":\"2.2250738585072014e-308\",\"$rel\":\"float\"}",
+    "new": "NUMERIC_RANGE",
+    "old": "OK",
+    "R": 2.2250738585072014e-308,
+    "Rtag": "float"
   }
 ]

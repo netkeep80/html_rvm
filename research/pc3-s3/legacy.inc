@@ -42,6 +42,6 @@ TEST_CASE("PC3 S3 frozen local witnesses"){
       <<" R_type="<<result.type_name()<<" R_tag="<<pc3_s3_tag(result)<<" R="<<result.dump()<<" source="<<source.dump()<<std::endl;
     ++count;
   }
-  REQUIRE(count==38);
-  std::cout<<"PC3-S3 OLD 38 cases observed"<<std::endl;
+  REQUIRE(count==44);
+  std::cout<<"PC3-S3 OLD 44 cases observed"<<std::endl;
 }
