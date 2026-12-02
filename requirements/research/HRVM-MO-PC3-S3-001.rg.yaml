@@ -1,0 +1,21 @@
+format: repo-guard/requirement-v1
+id: HRVM-MO-PC3-S3-001
+normative: "### HRVM-MO-PC3-S3-001 — PC3 S3 MUST reuse the S2 executor and R0 for bounded historical numeric and data primitives with numeric N metadata, typed COPY, stable surviving identities, exact rollback and conservative H/ownership guards. Preserve previous profiles and verify frozen local witnesses without asserting full historical parity."
+lifecycle: { accepted: false, current: false, published: false }
+relations:
+  - predicates: [ derives_from ]
+    target: { kind: requirement, id: HRVM-MO-PC3-S2-001 }
+  - predicates: [ derives_from ]
+    target: { kind: requirement, id: HRVM-MO-PC3-ORACLE-A-001 }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc2/a1-contextual-json.mjs" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc3-s3/README.md" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s3/fixtures.json" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "tests/pc3-s3.test.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s3/legacy.inc" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: ".github/workflows/pc3-s3.yml" }

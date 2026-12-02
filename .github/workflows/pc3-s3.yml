@@ -1,0 +1,38 @@
+name: PC3 — S3 native local witnesses
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+    branches: [main]
+    paths:
+      - "research/pc3-s3/**"
+      - "research/pc2/a1-contextual-json.mjs"
+      - "tests/pc3-s3.test.mjs"
+      - ".github/workflows/pc3-s3.yml"
+permissions:
+  contents: read
+jobs:
+  legacy-local:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: netkeep80/jsonRVM
+          ref: 9d5f2000aba2c2ece0121f1d6bc84721a8728e7a
+          path: .pc3/legacy
+          persist-credentials: false
+      - name: Pinned original local witnesses
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C .pc3/legacy rev-parse HEAD)" = 9d5f2000aba2c2ece0121f1d6bc84721a8728e7a
+          test "$(git -C .pc3/legacy rev-parse HEAD^{tree})" = 38c6093318d4367ccb844961c92af517901e602e
+          export PC3_S3_FIXTURES="$PWD/research/pc3-s3/fixtures.json"
+          cat research/pc3-s3/legacy.inc >> .pc3/legacy/modules/console/test/main.cpp
+          cmake -S .pc3/legacy -B .pc3/build -DCMAKE_BUILD_TYPE=Release -DENABLE_VOCABULARY=OFF
+          cmake --build .pc3/build --target rmvm.test --parallel 2
+          .pc3/build/modules/console/test/rmvm.test '--test-case=PC3 S3 frozen local witnesses'
