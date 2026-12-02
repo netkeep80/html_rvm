@@ -1,0 +1,23 @@
+format: repo-guard/requirement-v1
+id: HRVM-MO-PC3-ORACLE-A-001
+normative: "### HRVM-MO-PC3-ORACLE-A-001 — The isolated PC3 oracle A MUST verify the pinned historical source, run untouched PC0 first, compare uninstrumented and instrumented native performance outputs and produced roots, report the five stages, exact nested foreach and generated EXEC sites, address/primitive/role and DB/filesystem observations, and retain only safe aggregate evidence. No new-engine parity or semantic authority claim."
+lifecycle: { accepted: false, current: false, published: false }
+relations:
+  - predicates: [ derives_from ]
+    target: { kind: requirement, id: HRVM-MO-PARITY-001 }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc3-oracle-a/README.md" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc3-oracle-a/run.sh" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc3-oracle-a/fsdiff.py" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc3-oracle-a/hooks.inc" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc3-oracle-a/instrument.py" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc3-oracle-a/report.py" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc3-oracle-a/runner.inc" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: ".github/workflows/pc3-oracle-a.yml" }

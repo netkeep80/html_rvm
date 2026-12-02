@@ -1,0 +1,27 @@
+name: PC3 — pinned native oracle A
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+    branches: [main]
+    paths:
+      - ".github/workflows/pc3-oracle-a.yml"
+      - "research/pc3-oracle-a/**"
+permissions:
+  contents: read
+jobs:
+  legacy-probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: netkeep80/jsonRVM
+          ref: 9d5f2000aba2c2ece0121f1d6bc84721a8728e7a
+          path: .pc3/legacy
+          persist-credentials: false
+      - name: Native untouched and instrumented legacy oracle A
+        run: bash research/pc3-oracle-a/run.sh .pc3/legacy
