@@ -29,6 +29,9 @@ const A2_ADMITTED_PRIMITIVES = new Set([
 const DEFAULT_EXECUTION_FUEL = 512;
 const EXEC_PROFILE_A1 = "A1";
 const EXEC_PROFILE_A2 = "A2_EXEC";
+const EXEC_PROFILE_PC3 = "PC3_S1";
+const isA2Family = profile => profile === EXEC_PROFILE_A2 || profile === EXEC_PROFILE_PC3;
+const MATERIALIZATION_LIMIT = 4096;
 
 export class PC2A1Reject extends Error {
   constructor(diagnostic, message = diagnostic) {
@@ -96,8 +99,9 @@ function beginTransaction(session, { profile = EXEC_PROFILE_A1 } = {}) {
     profile,
     capability: null
   };
-  if (profile === EXEC_PROFILE_A2) tx.executionBudget = { remaining: DEFAULT_EXECUTION_FUEL };
+  if (isA2Family(profile)) tx.executionBudget = { remaining: DEFAULT_EXECUTION_FUEL };
   else tx.executionFuel = DEFAULT_EXECUTION_FUEL;
+  if (profile === EXEC_PROFILE_PC3) tx.materializationRemaining = MATERIALIZATION_LIMIT;
   return tx;
 }
 
@@ -111,6 +115,7 @@ function beginProbeTransaction(tx) {
   };
   if (tx.executionBudget) probe.executionBudget = tx.executionBudget;
   else probe.executionFuel = tx.executionFuel;
+  if (tx.profile === EXEC_PROFILE_PC3) probe.materializationRemaining = tx.materializationRemaining;
   return probe;
 }
 
@@ -504,6 +509,118 @@ function guardedRebind(tx, slot, target, reason) {
   assertCanonicalSourceRoot(tx);
 }
 
+// S1: one bounded materialization path, on live MO identities.
+function pc3IndexToken(token) {
+  if (!/^(0|[1-9][0-9]*)$/.test(token) || !Number.isSafeInteger(Number(token))) reject("INVALID_ARRAY_INDEX");
+  return Number(token);
+}
+
+function pc3UniqueOwner(tx, slot, owner, ancestor = false) {
+  if (!ancestor && tx.capability && !tx.capability.ownedN.has(owner.id)) reject("ITERATOR_FOREIGN_WRITE");
+  const incoming = [...tx.state.mo.relations.values()].filter(r => r.bound && sameEndpoint(r.target, owner));
+  if (incoming.length !== 1) reject("PC3_MATERIALIZATION_OVERLAP");
+  return incoming[0];
+}
+
+// Follow structural ownership, not the lexical address used to reach S.
+// A get reached through a context role still has the same structural ancestors.
+function pc3UniqueStructuralAncestry(tx, slot, owner) {
+  const seen = new Set([owner.id]);
+  let incoming = pc3UniqueOwner(tx, slot, owner);
+  while (incoming.owner.sort === "N" &&
+      (incoming.label.kind === "key" || incoming.label.kind === "index")) {
+    const parent = incoming.owner;
+    if (seen.has(parent.id)) reject("PC3_MATERIALIZATION_OVERLAP");
+    seen.add(parent.id);
+    incoming = pc3UniqueOwner(tx, slot, parent, true);
+  }
+}
+
+function pc3Reserve(tx, count) {
+  if (count > tx.materializationRemaining) reject("MATERIALIZATION_LIMIT");
+  tx.materializationRemaining -= count;
+}
+
+function pc3Materialize(tx, slot, label, ancestors = []) {
+  const owner = readRelation(tx, slot).target;
+  const value = projectValue(tx, owner);
+  const array = Array.isArray(value);
+  if (!array && (value === null || typeof value !== "object")) reject("GET_CONTAINER_REQUIRED");
+  if (array !== (label.kind === "index")) reject("GET_KEY_TYPE");
+  const matches = matchingMemberRelations(tx.state, owner, label);
+  if (matches.length > 1) reject("AMBIGUOUS_CONTEXT_PATH");
+  if (matches.length === 1) {
+    const member = P(matches[0][0]);
+    readRelation(tx, member);
+    return member;
+  }
+  if (array && label.value >= MATERIALIZATION_LIMIT) reject("MATERIALIZATION_LIMIT");
+  pc3UniqueStructuralAncestry(tx, slot, owner);
+  for (const ancestor of ancestors) {
+    const target = readRelation(tx, ancestor).target;
+    pc3UniqueOwner(tx, ancestor, target, true);
+  }
+  const labels = array
+    ? Array.from({length: label.value + 1 - value.length}, (_, i) => Index(value.length + i))
+    : [label];
+  pc3Reserve(tx, labels.length);
+  const actions = [];
+  let member;
+  for (const coordinate of labels) {
+    const n = freshNode(tx), p = freshRelation(tx);
+    actions.push(nodeAction(n, null), {op:"createRelation", id:p, owner: endpointCopy(owner), label:coordinate, target:N(n)});
+    member = P(p);
+  }
+  applyAtomicMO(tx, actions, "pc3-materialize");
+  return member;
+}
+
+function pc3Promote(tx, slot, token, ancestors) {
+  const canonical = /^(0|[1-9][0-9]*)$/.test(token);
+  if (!canonical && /^[\t\n\v\f\r ]*[+-]?[0-9]/.test(token)) reject("INVALID_ARRAY_INDEX");
+  const label = canonical ? Index(pc3IndexToken(token)) : Key(token);
+  const count = canonical ? label.value + 1 : 1;
+  if (count > MATERIALIZATION_LIMIT || count > tx.materializationRemaining) reject("MATERIALIZATION_LIMIT");
+  if (slot.id === PC2_A1_ROOT_SOURCE_SLOT) reject("PROTECTED_SOURCE_ROOT");
+  if (tx.capability && !tx.capability.ownedP.has(slot.id)) reject("ITERATOR_FOREIGN_WRITE");
+  const owner = readRelation(tx, slot).target;
+  projectValue(tx, owner);
+  if ([...tx.state.mo.relations.values()].filter(r => r.bound && sameEndpoint(r.target, owner)).length !== 1)
+    reject("PC3_MATERIALIZATION_OVERLAP");
+  for (const ancestor of ancestors) pc3UniqueOwner(tx, ancestor, readRelation(tx, ancestor).target, true);
+  guardedRebind(tx, slot, appendJSON(tx, canonical ? [] : {}, "pc3-promote-value"), "pc3-materialize");
+  return label;
+}
+
+function primitiveGetPC3(tx, frameId) {
+  const O = frameRoleSlot(tx.state, frameId, "O");
+  const R = frameRoleSlot(tx.state, frameId, "R");
+  const S = frameRoleSlot(tx.state, frameId, "S");
+  const key = projectValue(tx, readRelation(tx, O).target);
+  const owner = readRelation(tx, S).target;
+  const value = projectValue(tx, owner);
+  let label;
+  if (Array.isArray(value)) {
+    if (!Number.isSafeInteger(key) || key < 0) reject("INVALID_ARRAY_INDEX");
+    label = Index(key);
+  } else if (value !== null && typeof value === "object") {
+    if (typeof key !== "string") reject("GET_KEY_TYPE");
+    label = Key(key);
+  } else reject("GET_CONTAINER_REQUIRED");
+  // R must not overwrite S or a member of S even on an existing lookup.
+  const sc = collectStructuralClosure(tx, S);
+  const rc = collectStructuralClosure(tx, R);
+  if (setIntersects(sc.P, rc.P) || compoundIntersection(tx, sc.N, rc.N))
+    reject("PC3_MATERIALIZATION_OVERLAP");
+  if (!matchingMemberRelations(tx.state, owner, label).length) {
+    const oc = collectStructuralClosure(tx, O);
+    if (setIntersects(sc.P, oc.P) || compoundIntersection(tx, sc.N, oc.N))
+      reject("PC3_MATERIALIZATION_OVERLAP");
+  }
+  const member = pc3Materialize(tx, S, label);
+  copySlots(tx, member, R, frameId);
+}
+
 function planOneLValue(tx, frameId, address) {
   const parsed = parseAddress(address);
   if (parsed.kind === "global" && !tx.namespace.has(parsed.name)) stageLoadNamespace(tx, parsed.name);
@@ -511,6 +628,20 @@ function planOneLValue(tx, frameId, address) {
   const pathSlots = [slot.id];
 
   for (const segment of parsed.segments) {
+    if (tx.profile === EXEC_PROFILE_PC3) {
+      const relation = readRelation(tx, slot);
+      const node = relation.target.sort === "N" && tx.state.mo.nodes.get(relation.target.id);
+      if (!node) reject("NON_MATERIALIZABLE_OWNER");
+      const ancestors = pathSlots.slice(0,-1).map(P);
+      let label;
+      if (node.kind === "null") label = pc3Promote(tx, slot, segment, ancestors);
+      else if (node.kind === "array") label = Index(pc3IndexToken(segment));
+      else if (node.kind === "object") label = Key(segment);
+      else reject("NON_MATERIALIZABLE_OWNER");
+      slot = pc3Materialize(tx, slot, label, ancestors);
+      pathSlots.push(slot.id);
+      continue;
+    }
     let relation = requireRelation(tx.state, slot);
     let owner = endpointCopy(relation.target);
     let label = labelForOwner(tx.state, owner, segment);
@@ -977,7 +1108,8 @@ function dispatchPrimitive(tx, frameId, name) {
     if (tx.capability) reject("ITERATOR_UNPROVEN_EFFECT");
     return primitiveAddEntity(tx, frameId);
   }
-  if (tx.profile !== EXEC_PROFILE_A2) reject("UNKNOWN_CONTROLLER");
+  if (!isA2Family(tx.profile)) reject("UNKNOWN_CONTROLLER");
+  if (tx.profile === EXEC_PROFILE_PC3 && name === "get") return primitiveGetPC3(tx, frameId);
   if (name === "is_string") return primitivePredicateKind(tx, frameId, "string");
   if (name === "is_null") return primitivePredicateKind(tx, frameId, "null");
   if (name === "where") return primitiveWhere(tx, frameId);
@@ -1058,7 +1190,8 @@ function footprintFromTrace(trace, observedReads, preparedReads, baselineRelatio
       }
     }
 
-    if (event.op === "lvalue-member" ||
+    if (event.op === "pc3-materialize" ||
+        event.op === "lvalue-member" ||
         event.op === "lvalue-promote" ||
         event.op === "lvalue-promote-rebind" ||
         event.op === "host.add" ||
@@ -1138,9 +1271,10 @@ function executeLambdaObject(tx, frameId, modelSlot) {
   // R2 requires explicit warmup outside a multi-H family. A1 C-preparation
   // semantics (including shared local lvalue materialization) remain accepted,
   // but A2 must not silently perform a cold global host load while preparing H.
-  if (tx.profile === EXEC_PROFILE_A2 && branches.length > 1) {
+  if (isA2Family(tx.profile) && branches.length > 1) {
     const preparationTrace = tx.attemptedTrace.slice(preparationTraceStart);
-    if (preparationTrace.some(event => event.op === "host.load")) {
+    if (preparationTrace.some(event => event.op === "host.load" ||
+        (tx.profile === EXEC_PROFILE_PC3 && event.op === "pc3-materialize"))) {
       record(tx, {
         op: "H-preparation",
         frame: frameId,
@@ -1235,9 +1369,9 @@ function executeSlot(tx, frameId, slot) {
   }
   if (node.kind === "string") {
     const name = projectValue(tx, endpoint);
-    const admitted = tx.profile === EXEC_PROFILE_A2 ? A2_ADMITTED_PRIMITIVES : A1_ADMITTED_PRIMITIVES;
-    if (admitted.has(name)) return dispatchPrimitive(tx, frameId, name);
-    if (tx.profile !== EXEC_PROFILE_A2) reject("UNKNOWN_CONTROLLER");
+    const admitted = isA2Family(tx.profile) ? A2_ADMITTED_PRIMITIVES : A1_ADMITTED_PRIMITIVES;
+    if (admitted.has(name) || (tx.profile === EXEC_PROFILE_PC3 && name === "get")) return dispatchPrimitive(tx, frameId, name);
+    if (!isA2Family(tx.profile)) reject("UNKNOWN_CONTROLLER");
     const resolved = resolveWithLoad(tx, frameId, name);
     record(tx, { op: "exec-address", frame: frameId, address: name, slot: resolved.slot.id });
     return executeSlot(tx, frameId, resolved.slot);
@@ -1253,7 +1387,7 @@ function executeSlot(tx, frameId, slot) {
 
   const { members } = objectMembers(tx, slot);
   if (members.has(ROLE_KEY.R)) return executeEntity(tx, frameId, slot);
-  if (tx.profile === EXEC_PROFILE_A2 && slot.id === PC2_A1_ROOT_SOURCE_SLOT &&
+  if (isA2Family(tx.profile) && slot.id === PC2_A1_ROOT_SOURCE_SLOT &&
       (members.has(ROLE_KEY.O) || members.has(ROLE_KEY.S))) {
     reject("NO_CONTROLLER");
   }
@@ -1366,6 +1500,14 @@ export function executePC2A1(session) {
 
 export function executePC2A2(session, { entry } = {}) {
   if (entry === undefined) return executePC2A1(session);
+  return executeA2Family(session, entry, EXEC_PROFILE_A2);
+}
+
+export function executePC3S1(session, { entry } = {}) {
+  return executeA2Family(session, entry, EXEC_PROFILE_PC3);
+}
+
+function executeA2Family(session, entry, profile) {
   if (entry !== "EXEC") {
     return {
       session,
@@ -1378,7 +1520,7 @@ export function executePC2A2(session, { entry } = {}) {
     };
   }
 
-  const tx = beginTransaction(session, { profile: EXEC_PROFILE_A2 });
+  const tx = beginTransaction(session, { profile });
   try {
     assertCanonicalSourceRoot(tx);
     const initial = appendJSON(tx, null, "a2-run-result-null");
