@@ -592,14 +592,15 @@ function primitiveGetPC3(tx, frameId) {
     if (typeof key !== "string") reject("GET_KEY_TYPE");
     label = Key(key);
   } else reject("GET_CONTAINER_REQUIRED");
+  // R must not overwrite S or a member of S even on an existing lookup.
+  const sc = collectStructuralClosure(tx, S);
+  const rc = collectStructuralClosure(tx, R);
+  if (setIntersects(sc.P, rc.P) || compoundIntersection(tx, sc.N, rc.N))
+    reject("PC3_MATERIALIZATION_OVERLAP");
   if (!matchingMemberRelations(tx.state, owner, label).length) {
-    // Check actual structural overlap, not just equality of role names.
-    const sc = collectStructuralClosure(tx, S);
-    for (const role of [O,R]) {
-      const other = collectStructuralClosure(tx, role);
-      if (setIntersects(sc.P, other.P) || compoundIntersection(tx, sc.N, other.N))
-        reject("PC3_MATERIALIZATION_OVERLAP");
-    }
+    const oc = collectStructuralClosure(tx, O);
+    if (setIntersects(sc.P, oc.P) || compoundIntersection(tx, sc.N, oc.N))
+      reject("PC3_MATERIALIZATION_OVERLAP");
   }
   const member = pc3Materialize(tx, S, label);
   copySlots(tx, member, R, frameId);

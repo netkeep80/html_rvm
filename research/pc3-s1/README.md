@@ -1,0 +1,2 @@
+# PC3-S1
+Frozen #61/7360446398, accepted R2 #61/7360425277. Explicit executePC3S1 entry, shared A2 executor; bounded structural materialization, COPY, owner/occurrence preservation and whole-attempt rollback. No R0/PC2 semantics changes, no nested iterators or full H analysis. 35 new cases, 24 old (including two native-only comparisons; known differences and new-only controls are not parity). Oracle A unchanged. Native legacy workflow uses original interpreter in temporary checkout with a local doctest appended; no historical private corpus is published. 
