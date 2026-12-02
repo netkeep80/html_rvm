@@ -1,0 +1,13 @@
+format: repo-guard/requirement-v1
+id: HRVM-MO-PJ-X2C-001
+normative: "### HRVM-MO-PJ-X2C-001 — The isolated PJ-X2c witness MUST execute frozen #57/7357345544: 32 finite D encodings, 64 static profile observations, 28 transition profile observations, four negative controls, typed immediate and unary Nat, conditional role counts and distinct raw D closure, stable occurrence and incoming reference through rebind/reindex, set differences and persistent vs virtual accounting. It MUST NOT claim whole MO encoding, universal minimality, performance, production carrier selection or PC3 authorization."
+lifecycle: { accepted: false, current: false, published: false }
+relations:
+  - predicates: [ derives_from ]
+    target: { kind: requirement, id: HRVM-MO-PJ-X2B-001 }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pj-x2c/account.mjs" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pj-x2c/README.md" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "tests/pj-x2c.test.mjs" }
