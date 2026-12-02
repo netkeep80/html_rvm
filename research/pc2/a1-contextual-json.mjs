@@ -30,7 +30,10 @@ const DEFAULT_EXECUTION_FUEL = 512;
 const EXEC_PROFILE_A1 = "A1";
 const EXEC_PROFILE_A2 = "A2_EXEC";
 const EXEC_PROFILE_PC3 = "PC3_S1";
-const isA2Family = profile => profile === EXEC_PROFILE_A2 || profile === EXEC_PROFILE_PC3;
+const EXEC_PROFILE_PC3_S2 = "PC3_S2";
+const isPC3 = profile => profile === EXEC_PROFILE_PC3 || profile === EXEC_PROFILE_PC3_S2;
+const isA2Family = profile => profile === EXEC_PROFILE_A2 || isPC3(profile);
+const S2_CONDITIONALS = new Set(["then", "else", "if_rel_then_obj_else_sub"]);
 const MATERIALIZATION_LIMIT = 4096;
 
 export class PC2A1Reject extends Error {
@@ -101,7 +104,7 @@ function beginTransaction(session, { profile = EXEC_PROFILE_A1 } = {}) {
   };
   if (isA2Family(profile)) tx.executionBudget = { remaining: DEFAULT_EXECUTION_FUEL };
   else tx.executionFuel = DEFAULT_EXECUTION_FUEL;
-  if (profile === EXEC_PROFILE_PC3) tx.materializationRemaining = MATERIALIZATION_LIMIT;
+  if (isPC3(profile)) tx.materializationRemaining = MATERIALIZATION_LIMIT;
   return tx;
 }
 
@@ -115,7 +118,7 @@ function beginProbeTransaction(tx) {
   };
   if (tx.executionBudget) probe.executionBudget = tx.executionBudget;
   else probe.executionFuel = tx.executionFuel;
-  if (tx.profile === EXEC_PROFILE_PC3) probe.materializationRemaining = tx.materializationRemaining;
+  if (isPC3(tx.profile)) probe.materializationRemaining = tx.materializationRemaining;
   return probe;
 }
 
@@ -157,6 +160,8 @@ function readRelation(tx, slot) {
 // Rebinding any such P may change the projected value. Shared N descendants
 // are visited once for the footprint (the projector retains its own semantics).
 function projectValue(tx, endpoint) {
+  if (tx.profile === EXEC_PROFILE_PC3_S2 && tx.capability?.forbiddenReadN.has(endpoint.id))
+    reject("ITERATOR_UNPROVEN_EFFECT");
   const value = projectPlainJSON(tx.state.mo, endpoint);
   const outgoing = new Map();
   for (const [id, relation] of tx.state.mo.relations) {
@@ -173,6 +178,7 @@ function projectValue(tx, endpoint) {
     if (seen.has(node)) continue;
     seen.add(node);
     for (const [id, relation] of outgoing.get(node) ?? []) {
+      if (tx.profile === EXEC_PROFILE_PC3_S2) guardCapabilityRead(tx, P(id), relation);
       observeReads(tx, [id]);
       // A successful projection already established bound N targets.
       pending.push(relation.target.id);
@@ -320,7 +326,9 @@ function appendJSON(tx, value, label = "append-json") {
 }
 
 function createRuntimeSlot(tx, initial, kind = "runtime-slot") {
-  if (tx.capability) reject("ITERATOR_UNPROVEN_EFFECT");
+  // Kernel-only scratch allocation; never grants access to the source root.
+  if (tx.capability && !(tx.profile === EXEC_PROFILE_PC3_S2 && kind === "where-bool-slot"))
+    reject("ITERATOR_UNPROVEN_EFFECT");
   const id = freshRelation(tx);
   const created = createDuplet(tx.state, { id, begin: canonicalSourceRootFromState(tx.state), end: initial });
   record(tx, { op: kind, id, status: created.outcome.status, diagnostic: created.outcome.diagnostic });
@@ -357,6 +365,7 @@ function objectMembers(tx, slot) {
   if (!node || node.kind !== "object") reject("ENTITY_OBJECT_REQUIRED");
   const members = new Map();
   for (const [id, member] of structuralRelations(state, relation.target)) {
+    if (tx.profile === EXEC_PROFILE_PC3_S2) guardCapabilityRead(tx, P(id), member);
     if (member.label.kind !== "key") reject("ENTITY_OBJECT_KEY_REQUIRED");
     if (members.has(member.label.value)) reject("DUPLICATE_SOURCE_KEY");
     members.set(member.label.value, P(id));
@@ -628,7 +637,7 @@ function planOneLValue(tx, frameId, address) {
   const pathSlots = [slot.id];
 
   for (const segment of parsed.segments) {
-    if (tx.profile === EXEC_PROFILE_PC3) {
+    if (isPC3(tx.profile)) {
       const relation = readRelation(tx, slot);
       const node = relation.target.sort === "N" && tx.state.mo.nodes.get(relation.target.id);
       if (!node) reject("NON_MATERIALIZABLE_OWNER");
@@ -719,6 +728,7 @@ function exactReference(tx, slot) {
   if (refEntries.length === 0) return null;
   if (structural.length !== 1 || refEntries.length !== 1) reject("MALFORMED_REFERENCE");
   const [refId, refRelation] = refEntries[0];
+  if (tx.profile === EXEC_PROFILE_PC3_S2) guardCapabilityRead(tx, P(refId), refRelation);
   observeReads(tx, [refId]);
   if (!refRelation.bound || refRelation.target.sort !== "N") reject("MALFORMED_REFERENCE");
   const value = projectValue(tx, refRelation.target);
@@ -890,6 +900,7 @@ function collectStructuralClosure(tx, rootSlot) {
     Nset.add(endpoint.id);
     for (const [id, relation] of structuralRelations(tx.state, endpoint)) {
       if (!relation.bound || relation.target.sort !== "N") reject("ITERATOR_NONPROJECTABLE");
+      if (tx.profile === EXEC_PROFILE_PC3_S2) guardCapabilityRead(tx, P(id), relation);
       Pset.add(id);
       observeReads(tx, [id]);
       stack.push(endpointCopy(relation.target));
@@ -913,7 +924,8 @@ function compoundIntersection(tx, a, b) {
 }
 
 function iteratorPreflight(tx, frameId, kind) {
-  if (tx.capability) reject("ITERATOR_UNPROVEN_EFFECT");
+  const outer = tx.capability;
+  if (outer && tx.profile !== EXEC_PROFILE_PC3_S2) reject("ITERATOR_UNPROVEN_EFFECT");
   const frame = frameRecord(tx.state, frameId);
   if (frame.parent === null) reject("ITERATOR_PARENT_REQUIRED");
   const E = P(frame.roles.E);
@@ -921,6 +933,7 @@ function iteratorPreflight(tx, frameId, kind) {
   const R = P(frame.roles.R);
   const S = P(frame.roles.S);
   for (const slot of [E, O, R, S]) requireRelation(tx.state, slot);
+  if (outer && !outer.ownedP.has(R.id)) reject("ITERATOR_FOREIGN_WRITE");
   if (R.id === PC2_A1_ROOT_SOURCE_SLOT || R.id === O.id || R.id === S.id || R.id === E.id) {
     reject("ITERATOR_OUTPUT_OVERLAP");
   }
@@ -963,7 +976,9 @@ function iteratorPreflight(tx, frameId, kind) {
     if (outputNode?.kind !== "null" && outputNode?.kind !== "array") reject("ITERATOR_OUTPUT_INVALID");
     if (outputNode?.kind === "array") arrayMembers(tx.state, outputRelation.target);
   } else {
-    if (outputNode?.kind !== "null" && outputNode?.kind !== "array") reject("ITERATOR_OUTPUT_INVALID");
+    if (outputNode?.kind !== "null" && outputNode?.kind !== "array" &&
+        !(outer && tx.profile === EXEC_PROFILE_PC3_S2 && outputNode?.kind === "boolean"))
+      reject("ITERATOR_OUTPUT_INVALID");
     if (outputNode?.kind === "array" && arrayMembers(tx.state, outputRelation.target).length !== 0) {
       reject("ITERATOR_OUTPUT_NOT_EMPTY");
     }
@@ -1011,15 +1026,39 @@ function withIteratorCapability(tx, capability, fn) {
   }
 }
 
-function itemCapability(resultP, outputP, outputN, previousP, previousN, itemIndex) {
+function itemCapability(tx, resultP, outputP, outputN, previousP, previousN, itemIndex) {
+  const s2 = tx.profile === EXEC_PROFILE_PC3_S2;
+  const outer = s2 ? tx.capability : null;
+  const initial = s2 ? readRelation(tx, resultP).target : null;
   return {
     kind: "iterator-item",
     itemIndex,
     ownedP: new Set([resultP.id]),
-    ownedN: new Set(),
-    forbiddenReadP: new Set([outputP.id, ...previousP]),
-    forbiddenReadN: new Set([outputN.id, ...previousN])
+    ownedN: new Set(initial?.sort === "N" ? [initial.id] : []),
+    forbiddenReadP: new Set([...(outer?.forbiddenReadP ?? []), outputP.id, ...previousP]),
+    forbiddenReadN: new Set([...(outer?.forbiddenReadN ?? []), outputN.id, ...previousN])
   };
+}
+
+// Only published structural identities escape an inner item capability.
+function rememberIteratorOutput(tx, slot, previousP, previousN, child = null) {
+  if (tx.profile !== EXEC_PROFILE_PC3_S2) {
+    const relation = readRelation(tx, slot);
+    previousP.push(slot.id);
+    if (relation.target.sort === "N") previousN.push(relation.target.id);
+    return;
+  }
+  const closure = collectStructuralClosure(tx, slot);
+  if (child) {
+    if ([...closure.P].some(id => !child.ownedP.has(id)) ||
+        [...closure.N].some(id => !child.ownedN.has(id))) reject("ITERATOR_UNPROVEN_EFFECT");
+    if (tx.capability) {
+      for (const id of closure.P) tx.capability.ownedP.add(id);
+      for (const id of closure.N) tx.capability.ownedN.add(id);
+    }
+  }
+  previousP.push(...closure.P);
+  previousN.push(...closure.N);
 }
 
 function primitiveWhere(tx, frameId) {
@@ -1039,7 +1078,9 @@ function primitiveWhere(tx, frameId) {
       S: boolP.id
     }, prep.frame.parent, "where-item");
     record(tx, { op: "iterator-item", kind: "where", index: i, frame: itemFrame, O: itemP.id, R: boolP.id, S: boolP.id });
-    const cap = itemCapability(boolP, prep.R, prep.outputArray, previousP, previousN, i);
+    const cap = itemCapability(tx, boolP, prep.R, prep.outputArray, previousP, previousN, i);
+    if (tx.profile === EXEC_PROFILE_PC3_S2 && tx.capability)
+      tx.capability.ownedN.delete(boolEndpoint.id);
     withIteratorCapability(tx, cap, () => executeSlot(tx, itemFrame, prep.S));
 
     const boolRelation = readRelation(tx, boolP);
@@ -1048,9 +1089,7 @@ function primitiveWhere(tx, frameId) {
 
     const outP = createIteratorIndex(tx, prep.R, outputIndex++, "where");
     copySlots(tx, itemP, outP, itemFrame);
-    const outRel = readRelation(tx, outP);
-    previousP.push(outP.id);
-    if (outRel.target.sort === "N") previousN.push(outRel.target.id);
+    rememberIteratorOutput(tx, outP, previousP, previousN);
   }
   const resultRelation = readRelation(tx, prep.R);
   record(tx, {
@@ -1085,11 +1124,9 @@ function primitiveForeach(tx, frameId) {
       R: resultP.id,
       S: resultP.id
     });
-    const cap = itemCapability(resultP, prep.R, prep.outputArray, previousP, previousN, i);
+    const cap = itemCapability(tx, resultP, prep.R, prep.outputArray, previousP, previousN, i);
     withIteratorCapability(tx, cap, () => executeSlot(tx, itemFrame, prep.S));
-    const resultRelation = readRelation(tx, resultP);
-    previousP.push(resultP.id);
-    if (resultRelation.target.sort === "N") previousN.push(resultRelation.target.id);
+    rememberIteratorOutput(tx, resultP, previousP, previousN, cap);
   }
   const outputRelation = readRelation(tx, prep.R);
   record(tx, {
@@ -1101,6 +1138,18 @@ function primitiveForeach(tx, frameId) {
   });
 }
 
+function primitiveConditional(tx, frameId, name) {
+  const frame = frameRecord(tx.state, frameId);
+  if (frame.parent === null) reject("CONDITION_PARENT_REQUIRED");
+  const role = name === "if_rel_then_obj_else_sub" ? "R" : "O";
+  const predicate = projectValue(tx, readRelation(tx, frameRoleSlot(tx.state, frameId, role)).target);
+  if (typeof predicate !== "boolean") reject("CONDITION_BOOLEAN_REQUIRED");
+  const branch = name === "if_rel_then_obj_else_sub" ? (predicate ? "O" : "S")
+    : predicate === (name === "then") ? "S" : null;
+  record(tx, { op: "conditional", frame: frameId, parent: frame.parent, name, predicate, branch });
+  if (branch) return executeSlot(tx, frame.parent, frameRoleSlot(tx.state, frameId, branch));
+}
+
 function dispatchPrimitive(tx, frameId, name) {
   record(tx, { op: "primitive-dispatch", frame: frameId, name });
   if (name === "=") return primitiveCopy(tx, frameId);
@@ -1109,7 +1158,9 @@ function dispatchPrimitive(tx, frameId, name) {
     return primitiveAddEntity(tx, frameId);
   }
   if (!isA2Family(tx.profile)) reject("UNKNOWN_CONTROLLER");
-  if (tx.profile === EXEC_PROFILE_PC3 && name === "get") return primitiveGetPC3(tx, frameId);
+  if (isPC3(tx.profile) && name === "get") return primitiveGetPC3(tx, frameId);
+  if (tx.profile === EXEC_PROFILE_PC3_S2 && S2_CONDITIONALS.has(name))
+    return primitiveConditional(tx, frameId, name);
   if (name === "is_string") return primitivePredicateKind(tx, frameId, "string");
   if (name === "is_null") return primitivePredicateKind(tx, frameId, "null");
   if (name === "where") return primitiveWhere(tx, frameId);
@@ -1274,7 +1325,7 @@ function executeLambdaObject(tx, frameId, modelSlot) {
   if (isA2Family(tx.profile) && branches.length > 1) {
     const preparationTrace = tx.attemptedTrace.slice(preparationTraceStart);
     if (preparationTrace.some(event => event.op === "host.load" ||
-        (tx.profile === EXEC_PROFILE_PC3 && event.op === "pc3-materialize"))) {
+        (isPC3(tx.profile) && event.op === "pc3-materialize"))) {
       record(tx, {
         op: "H-preparation",
         frame: frameId,
@@ -1370,7 +1421,8 @@ function executeSlot(tx, frameId, slot) {
   if (node.kind === "string") {
     const name = projectValue(tx, endpoint);
     const admitted = isA2Family(tx.profile) ? A2_ADMITTED_PRIMITIVES : A1_ADMITTED_PRIMITIVES;
-    if (admitted.has(name) || (tx.profile === EXEC_PROFILE_PC3 && name === "get")) return dispatchPrimitive(tx, frameId, name);
+    if (admitted.has(name) || (isPC3(tx.profile) && name === "get") ||
+        (tx.profile === EXEC_PROFILE_PC3_S2 && S2_CONDITIONALS.has(name))) return dispatchPrimitive(tx, frameId, name);
     if (!isA2Family(tx.profile)) reject("UNKNOWN_CONTROLLER");
     const resolved = resolveWithLoad(tx, frameId, name);
     record(tx, { op: "exec-address", frame: frameId, address: name, slot: resolved.slot.id });
@@ -1505,6 +1557,10 @@ export function executePC2A2(session, { entry } = {}) {
 
 export function executePC3S1(session, { entry } = {}) {
   return executeA2Family(session, entry, EXEC_PROFILE_PC3);
+}
+
+export function executePC3S2(session, { entry } = {}) {
+  return executeA2Family(session, entry, EXEC_PROFILE_PC3_S2);
 }
 
 function executeA2Family(session, entry, profile) {

@@ -1,0 +1,661 @@
+[
+  {
+    "id": "N01",
+    "source": {
+      "$obj": [
+        [
+          1,
+          2
+        ],
+        [],
+        [
+          3
+        ]
+      ],
+      "$rel": "foreachobj",
+      "$sub": {
+        "$obj": {
+          "$ref": "$obj"
+        },
+        "$rel": "foreachobj",
+        "$sub": {
+          "$obj": {
+            "$ref": "$obj"
+          },
+          "$rel": "="
+        }
+      }
+    },
+    "R": [
+      [
+        1,
+        2
+      ],
+      [],
+      [
+        3
+      ]
+    ],
+    "new": "OK",
+    "old": "OK"
+  },
+  {
+    "id": "N02",
+    "source": {
+      "$obj": [
+        {
+          "v": 10
+        },
+        {
+          "v": 20
+        }
+      ],
+      "$rel": "foreachobj",
+      "$sub": {
+        "$obj": [
+          1,
+          2
+        ],
+        "$rel": "foreachobj",
+        "$sub": {
+          "$obj": {
+            "$ref": "$$obj/v"
+          },
+          "$rel": "="
+        }
+      }
+    },
+    "R": [
+      [
+        10,
+        10
+      ],
+      [
+        20,
+        20
+      ]
+    ],
+    "new": "OK",
+    "old": "OK"
+  },
+  {
+    "id": "N03",
+    "source": {
+      "$obj": [
+        [
+          null,
+          1
+        ],
+        [],
+        [
+          2,
+          null
+        ]
+      ],
+      "$rel": "foreachobj",
+      "$sub": {
+        "$obj": {
+          "$ref": "$obj"
+        },
+        "$rel": "where",
+        "$sub": {
+          "$obj": {
+            "$ref": "$obj"
+          },
+          "$rel": "is_null"
+        }
+      }
+    },
+    "R": [
+      [
+        null
+      ],
+      [],
+      [
+        null
+      ]
+    ],
+    "new": "OK",
+    "old": "OK"
+  },
+  {
+    "id": "N04",
+    "source": {
+      "$obj": [
+        [
+          1,
+          2
+        ],
+        []
+      ],
+      "$rel": "where",
+      "$sub": [
+        {
+          "$obj": {
+            "$ref": "$obj"
+          },
+          "$rel": "foreachobj",
+          "$sub": {
+            "$obj": {
+              "$ref": "$obj"
+            },
+            "$rel": "="
+          }
+        },
+        {
+          "$obj": true,
+          "$rel": "="
+        }
+      ]
+    },
+    "R": [
+      [
+        1,
+        2
+      ],
+      []
+    ],
+    "new": "OK",
+    "old": "OK"
+  },
+  {
+    "id": "N05",
+    "source": {
+      "$obj": [
+        null,
+        7
+      ],
+      "$rel": "foreachobj",
+      "$sub": [
+        {
+          "$obj": {
+            "$ref": "$obj"
+          },
+          "$rel": "is_null"
+        },
+        {
+          "$obj": {
+            "$obj": [
+              null,
+              null
+            ],
+            "$rel": "="
+          },
+          "$rel": "if_rel_then_obj_else_sub",
+          "$sub": {
+            "$obj": [
+              0,
+              1
+            ],
+            "$rel": "foreachobj",
+            "$sub": {
+              "$obj": {
+                "$ref": "$$obj"
+              },
+              "$rel": "="
+            }
+          }
+        }
+      ]
+    },
+    "R": [
+      [
+        null,
+        null
+      ],
+      [
+        7,
+        7
+      ]
+    ],
+    "new": "OK",
+    "old": "OK"
+  },
+  {
+    "id": "N06",
+    "source": {
+      "$obj": [
+        [
+          1,
+          2
+        ]
+      ],
+      "$rel": "foreachobj",
+      "$sub": [
+        {
+          "$obj": {
+            "$ref": "$obj"
+          },
+          "$rel": "foreachobj",
+          "$sub": {
+            "$obj": {
+              "$ref": "$obj"
+            },
+            "$rel": "="
+          }
+        },
+        {
+          "$obj": 9,
+          "$rel": "=",
+          "$sub": {
+            "$ref": "$rel/0"
+          }
+        }
+      ]
+    },
+    "R": [
+      [
+        9,
+        2
+      ]
+    ],
+    "new": "OK",
+    "old": "OK"
+  },
+  {
+    "id": "C01",
+    "source": {
+      "$obj": [
+        7
+      ],
+      "$rel": "foreachobj",
+      "$sub": {
+        "$obj": true,
+        "$rel": "then",
+        "$sub": {
+          "$obj": {
+            "$ref": "$obj"
+          },
+          "$rel": "="
+        }
+      }
+    },
+    "R": [
+      7
+    ],
+    "new": "OK",
+    "old": "OK"
+  },
+  {
+    "id": "C02",
+    "source": {
+      "$obj": [
+        7
+      ],
+      "$rel": "foreachobj",
+      "$sub": {
+        "$obj": false,
+        "$rel": "then",
+        "$sub": {
+          "$obj": {
+            "$ref": "$obj"
+          },
+          "$rel": "="
+        }
+      }
+    },
+    "R": [
+      null
+    ],
+    "new": "OK",
+    "old": "OK"
+  },
+  {
+    "id": "C03",
+    "source": {
+      "$obj": [
+        7
+      ],
+      "$rel": "foreachobj",
+      "$sub": {
+        "$obj": false,
+        "$rel": "else",
+        "$sub": {
+          "$obj": {
+            "$ref": "$obj"
+          },
+          "$rel": "="
+        }
+      }
+    },
+    "R": [
+      7
+    ],
+    "new": "OK",
+    "old": "OK"
+  },
+  {
+    "id": "C04",
+    "source": {
+      "$obj": [
+        7
+      ],
+      "$rel": "foreachobj",
+      "$sub": {
+        "$obj": true,
+        "$rel": "else",
+        "$sub": {
+          "$obj": {
+            "$ref": "$obj"
+          },
+          "$rel": "="
+        }
+      }
+    },
+    "R": [
+      null
+    ],
+    "new": "OK",
+    "old": "OK"
+  },
+  {
+    "id": "C05",
+    "source": {
+      "$obj": [
+        7
+      ],
+      "$rel": "foreachobj",
+      "$sub": [
+        {
+          "$obj": true,
+          "$rel": "="
+        },
+        {
+          "$obj": {
+            "$obj": {
+              "$ref": "$obj"
+            },
+            "$rel": "="
+          },
+          "$rel": "if_rel_then_obj_else_sub",
+          "$sub": {
+            "$obj": 9,
+            "$rel": "="
+          }
+        }
+      ]
+    },
+    "R": [
+      7
+    ],
+    "new": "OK",
+    "old": "OK"
+  },
+  {
+    "id": "C06",
+    "source": {
+      "$obj": [
+        7
+      ],
+      "$rel": "foreachobj",
+      "$sub": [
+        {
+          "$obj": false,
+          "$rel": "="
+        },
+        {
+          "$obj": {
+            "$obj": {
+              "$ref": "$obj"
+            },
+            "$rel": "="
+          },
+          "$rel": "if_rel_then_obj_else_sub",
+          "$sub": {
+            "$obj": 9,
+            "$rel": "="
+          }
+        }
+      ]
+    },
+    "R": [
+      9
+    ],
+    "new": "OK",
+    "old": "OK"
+  },
+  {
+    "id": "C07",
+    "source": {
+      "$obj": [
+        7
+      ],
+      "$rel": "foreachobj",
+      "$sub": [
+        {
+          "$obj": 8,
+          "$rel": "="
+        },
+        {
+          "$obj": false,
+          "$rel": "then",
+          "$sub": "unregistered_s2_witness"
+        }
+      ]
+    },
+    "R": [
+      8
+    ],
+    "new": "OK",
+    "old": "OK"
+  },
+  {
+    "id": "C08",
+    "source": {
+      "$obj": [
+        7
+      ],
+      "$rel": "foreachobj",
+      "$sub": {
+        "$obj": 1,
+        "$rel": "then",
+        "$sub": {
+          "$obj": 9,
+          "$rel": "="
+        }
+      }
+    },
+    "new": "CONDITION_BOOLEAN_REQUIRED",
+    "old": "THROW"
+  },
+  {
+    "id": "B01",
+    "source": {
+      "$obj": [
+        [
+          1
+        ]
+      ],
+      "$rel": "foreachobj",
+      "$sub": {
+        "$obj": {
+          "$ref": "$obj"
+        },
+        "$rel": "foreachobj",
+        "$sub": {
+          "$obj": 9,
+          "$rel": "=",
+          "$sub": {
+            "$ref": "$$obj/0"
+          }
+        }
+      }
+    },
+    "new": "ITERATOR_FOREIGN_WRITE",
+    "old": "NOT_RUN"
+  },
+  {
+    "id": "B02",
+    "source": {
+      "$obj": [
+        [
+          1
+        ]
+      ],
+      "$rel": "foreachobj",
+      "$sub": {
+        "$obj": {
+          "$ref": "$obj"
+        },
+        "$rel": "foreachobj",
+        "$sub": {
+          "$obj": 9,
+          "$rel": "=",
+          "$sub": {
+            "$ref": "$$rel"
+          }
+        }
+      }
+    },
+    "new": "ITERATOR_UNPROVEN_EFFECT",
+    "old": "NOT_RUN"
+  },
+  {
+    "id": "B03",
+    "source": {
+      "$obj": [
+        [
+          1
+        ]
+      ],
+      "$rel": "foreachobj",
+      "$sub": {
+        "$obj": {
+          "$ref": "$obj"
+        },
+        "$rel": "foreachobj",
+        "$sub": {
+          "$obj": {
+            "$ref": "$$rel/0"
+          },
+          "$rel": "="
+        }
+      }
+    },
+    "new": "ITERATOR_UNPROVEN_EFFECT",
+    "old": "NOT_RUN"
+  },
+  {
+    "id": "B04",
+    "source": {
+      "$obj": [
+        [
+          1
+        ]
+      ],
+      "$rel": "foreachobj",
+      "$sub": {
+        "$obj": {
+          "$ref": "$obj"
+        },
+        "$rel": "foreachobj",
+        "$sub": {
+          "$obj": {
+            "$ref": "$$$rel"
+          },
+          "$rel": "="
+        }
+      }
+    },
+    "new": "ITERATOR_UNPROVEN_EFFECT",
+    "old": "NOT_RUN"
+  },
+  {
+    "id": "B05",
+    "source": {
+      "$obj": [
+        [
+          1
+        ]
+      ],
+      "$rel": "foreachobj",
+      "$sub": {
+        "$obj": {
+          "$ref": "$obj"
+        },
+        "$rel": "foreachobj",
+        "$sub": {
+          "$obj": {
+            "$ref": "cold"
+          },
+          "$rel": "="
+        }
+      }
+    },
+    "new": "ITERATOR_UNPROVEN_EFFECT",
+    "old": "NOT_RUN",
+    "registry": {
+      "cold": 7
+    }
+  },
+  {
+    "id": "B06",
+    "source": {
+      "$obj": [
+        [
+          1
+        ]
+      ],
+      "$rel": "foreachobj",
+      "$sub": {
+        "$obj": {
+          "$ref": "$rel"
+        },
+        "$rel": "foreachobj",
+        "$sub": {
+          "$obj": 9,
+          "$rel": "="
+        }
+      }
+    },
+    "new": "ITERATOR_OUTPUT_OVERLAP",
+    "old": "NOT_RUN"
+  },
+  {
+    "id": "B07",
+    "source": {
+      "$obj": [
+        [
+          true,
+          1
+        ]
+      ],
+      "$rel": "foreachobj",
+      "$sub": {
+        "$obj": {
+          "$ref": "$obj"
+        },
+        "$rel": "foreachobj",
+        "$sub": {
+          "$obj": {
+            "$ref": "$obj"
+          },
+          "$rel": "then",
+          "$sub": {
+            "$obj": 9,
+            "$rel": "="
+          }
+        }
+      }
+    },
+    "new": "CONDITION_BOOLEAN_REQUIRED",
+    "old": "NOT_RUN"
+  },
+  {
+    "id": "B08",
+    "source": {
+      "$rel": [
+        {
+          "$obj": {},
+          "$rel": "="
+        },
+        {
+          "$rel/a": 1,
+          "$rel/b": 2
+        }
+      ]
+    },
+    "new": "H_UNPROVEN_INTERFERENCE",
+    "old": "NOT_RUN"
+  }
+]
