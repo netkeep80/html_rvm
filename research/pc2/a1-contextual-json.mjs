@@ -33,7 +33,9 @@ const EXEC_PROFILE_A2 = "A2_EXEC";
 const EXEC_PROFILE_PC3 = "PC3_S1";
 const EXEC_PROFILE_PC3_S2 = "PC3_S2";
 const EXEC_PROFILE_PC3_S3 = "PC3_S3";
-const isS2Family = profile => profile === EXEC_PROFILE_PC3_S2 || profile === EXEC_PROFILE_PC3_S3;
+const EXEC_PROFILE_PC3_S4 = "PC3_S4";
+const isS3Family = profile => profile === EXEC_PROFILE_PC3_S3 || profile === EXEC_PROFILE_PC3_S4;
+const isS2Family = profile => profile === EXEC_PROFILE_PC3_S2 || isS3Family(profile);
 const isPC3 = profile => profile === EXEC_PROFILE_PC3 || isS2Family(profile);
 const S3_PRIMITIVES = new Set(["*", "-", ":", "sqrt", "sum", "==", "!=", ">", "&&",
   "float", "is_number", "is_not_null", "size", "erase", "union", "json/null",
@@ -360,6 +362,22 @@ function createFrameTx(tx, roles, parent, kind) {
   tx.state = created.state;
   assertCanonicalSourceRoot(tx);
   return id;
+}
+
+// S4 separates execution history from live frame references. The used-ID
+// set is deliberately retained; createFrame still enforces no resurrection.
+function retireFrameTx(tx, id) {
+  if (tx.profile !== EXEC_PROFILE_PC3_S4) return;
+  const frame = frameRecord(tx.state, id);
+  if ([...tx.state.frames.values()].some(child => child.parent === id))
+    reject("FRAME_ACTIVE_CHILD");
+  const frames = new Map(tx.state.frames);
+  frames.delete(id);
+  const next = { ...tx.state, frames };
+  validateE1State(next);
+  tx.state = next;
+  record(tx, { op: "frame-exit", id, parent: frame.parent, roles: { ...frame.roles }, status: "OK" });
+  assertCanonicalSourceRoot(tx);
 }
 
 function structuralRelations(state, owner) {
@@ -898,7 +916,9 @@ function primitiveView(tx, frameId) {
     model: current.roles.O,
     R: current.roles.S
   });
-  return executeSlot(tx, view, P(current.roles.O));
+  const result = executeSlot(tx, view, P(current.roles.O));
+  retireFrameTx(tx, view);
+  return result;
 }
 
 function collectStructuralClosure(tx, rootSlot) {
@@ -1100,11 +1120,15 @@ function primitiveWhere(tx, frameId) {
 
     const boolRelation = readRelation(tx, boolP);
     const boolNode = boolRelation.target.sort === "N" ? tx.state.mo.nodes.get(boolRelation.target.id) : null;
-    if (boolNode?.kind !== "boolean" || boolNode.payload !== true) continue;
+    if (boolNode?.kind !== "boolean" || boolNode.payload !== true) {
+      retireFrameTx(tx, itemFrame);
+      continue;
+    }
 
     const outP = createIteratorIndex(tx, prep.R, outputIndex++, "where");
     copySlots(tx, itemP, outP, itemFrame);
     rememberIteratorOutput(tx, outP, previousP, previousN);
+    retireFrameTx(tx, itemFrame);
   }
   const resultRelation = readRelation(tx, prep.R);
   record(tx, {
@@ -1142,6 +1166,7 @@ function primitiveForeach(tx, frameId) {
     const cap = itemCapability(tx, resultP, prep.R, prep.outputArray, previousP, previousN, i);
     withIteratorCapability(tx, cap, () => executeSlot(tx, itemFrame, prep.S));
     rememberIteratorOutput(tx, resultP, previousP, previousN, cap);
+    retireFrameTx(tx, itemFrame);
   }
   const outputRelation = readRelation(tx, prep.R);
   record(tx, {
@@ -1342,6 +1367,9 @@ function primitiveS3(tx,frameId,name) {
     if(!matches.length)return;
     if(matches.length!==1)reject("AMBIGUOUS_CONTEXT_PATH");
     pc3UniqueStructuralAncestry(tx,S,subject.endpoint);
+    if (tx.profile === EXEC_PROFILE_PC3_S4 &&
+        [...tx.state.frames.values()].some(frame => Object.values(frame.roles).includes(matches[0][0])))
+      reject("ACTIVE_FRAME_REFERENCE");
     applyOneMO(tx,{op:"deleteRelation",id:matches[0][0]},"pc3-erase");return;
   }
   if(name==="union"){
@@ -1403,7 +1431,7 @@ function dispatchPrimitive(tx, frameId, name) {
   }
   if (!isA2Family(tx.profile)) reject("UNKNOWN_CONTROLLER");
   if (isPC3(tx.profile) && name === "get") return primitiveGetPC3(tx, frameId);
-  if (tx.profile === EXEC_PROFILE_PC3_S3 && S3_PRIMITIVES.has(name)) return primitiveS3(tx,frameId,name);
+  if (isS3Family(tx.profile) && S3_PRIMITIVES.has(name)) return primitiveS3(tx,frameId,name);
   if (isS2Family(tx.profile) && S2_CONDITIONALS.has(name))
     return primitiveConditional(tx, frameId, name);
   if (name === "is_string") return primitivePredicateKind(tx, frameId, "string");
@@ -1519,6 +1547,7 @@ function preflightHBranch(tx, source, plan, prepared) {
 
   try {
     executePreparedBranch(probe, h, prepared);
+    retireFrameTx(probe, h);
   } catch (error) {
     if (error?.diagnostic) {
       record(tx, { op: "H-preflight", R: plan.slot.id, status: "REJECT", diagnostic: error.diagnostic });
@@ -1611,6 +1640,7 @@ function executeLambdaObject(tx, frameId, modelSlot) {
       preparedSlot: prepared[i].slot?.id ?? null
     });
     executePreparedBranch(tx, h, prepared[i]);
+    retireFrameTx(tx, h);
   }
 }
 
@@ -1646,8 +1676,9 @@ function executeEntity(tx, callerFrame, modelSlot) {
     preparedController: controller.kind === "ref" ? controller.slot.id : controllerSlot.id
   });
 
-  if (controller.kind === "ref") return executeSlot(tx, child, controller.slot);
-  return executeSlot(tx, child, controllerSlot);
+  const result = executeSlot(tx, child, controller.kind === "ref" ? controller.slot : controllerSlot);
+  retireFrameTx(tx, child);
+  return result;
 }
 
 function executeSlot(tx, frameId, slot) {
@@ -1668,7 +1699,7 @@ function executeSlot(tx, frameId, slot) {
     const admitted = isA2Family(tx.profile) ? A2_ADMITTED_PRIMITIVES : A1_ADMITTED_PRIMITIVES;
     if (admitted.has(name) || (isPC3(tx.profile) && name === "get") ||
         (isS2Family(tx.profile) && S2_CONDITIONALS.has(name)) ||
-        (tx.profile === EXEC_PROFILE_PC3_S3 && S3_PRIMITIVES.has(name))) return dispatchPrimitive(tx, frameId, name);
+        (isS3Family(tx.profile) && S3_PRIMITIVES.has(name))) return dispatchPrimitive(tx, frameId, name);
     if (!isA2Family(tx.profile)) reject("UNKNOWN_CONTROLLER");
     const resolved = resolveWithLoad(tx, frameId, name);
     record(tx, { op: "exec-address", frame: frameId, address: name, slot: resolved.slot.id });
@@ -1814,6 +1845,11 @@ export function executePC3S3(session, {entry} = {}) {
   return executeA2Family(session,entry,EXEC_PROFILE_PC3_S3);
 }
 
+// S4 is isolated until the complete H/get/native-corpus gates pass.
+export function executePC3S4(session, {entry} = {}) {
+  return executeA2Family(session, entry, EXEC_PROFILE_PC3_S4);
+}
+
 function executeA2Family(session, entry, profile) {
   if (entry !== "EXEC") {
     return {
@@ -1829,7 +1865,7 @@ function executeA2Family(session, entry, profile) {
 
   const tx = beginTransaction(session, { profile });
   try {
-    if (profile === EXEC_PROFILE_PC3_S3 && !tx.numericTags) reject("NUMERIC_METADATA_REQUIRED");
+    if (isS3Family(profile) && !tx.numericTags) reject("NUMERIC_METADATA_REQUIRED");
     assertCanonicalSourceRoot(tx);
     const initial = appendJSON(tx, null, "a2-run-result-null");
     const runtime = createRuntimeSlot(tx, initial, "a2-run-result-slot");
