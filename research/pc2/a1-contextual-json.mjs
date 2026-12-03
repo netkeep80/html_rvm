@@ -113,7 +113,8 @@ function beginTransaction(session, { profile = EXEC_PROFILE_A1 } = {}) {
     capability: null,
     ...(profile === EXEC_PROFILE_PC3_S4 ? {shapeDependencies:[]} : {})
   };
-  if (isA2Family(profile)) tx.executionBudget = { remaining: DEFAULT_EXECUTION_FUEL };
+  if (isA2Family(profile)) tx.executionBudget = { remaining: DEFAULT_EXECUTION_FUEL,
+    ...(profile === EXEC_PROFILE_PC3_S4 ? {probeFuel:0,probeMaterialized:0} : {}) };
   else tx.executionFuel = DEFAULT_EXECUTION_FUEL;
   if (isPC3(profile)) tx.materializationRemaining = MATERIALIZATION_LIMIT;
   return tx;
@@ -126,7 +127,7 @@ function beginProbeTransaction(tx) {
     readDependencies: [],
     profile: tx.profile ?? EXEC_PROFILE_A1,
     capability: cloneCapability(tx.capability),
-    ...(tx.profile === EXEC_PROFILE_PC3_S4 ? {growthGrant: tx.growthGrant, multiHDepth: (tx.multiHDepth ?? 0) + 1, shapeDependencies:[]} : {})
+    ...(tx.profile === EXEC_PROFILE_PC3_S4 ? {growthGrant: tx.growthGrant, multiHDepth: (tx.multiHDepth ?? 0) + 1, shapeDependencies:[], isProbe:true} : {})
   };
   if (tx.executionBudget) probe.executionBudget = tx.executionBudget;
   else probe.executionFuel = tx.executionFuel;
@@ -617,6 +618,7 @@ function pc3UniqueStructuralAncestry(tx, slot, owner, initialIsAncestor = false)
 function pc3Reserve(tx, count) {
   if (count > tx.materializationRemaining) reject("MATERIALIZATION_LIMIT");
   tx.materializationRemaining -= count;
+  if (tx.profile === EXEC_PROFILE_PC3_S4 && tx.isProbe) tx.executionBudget.probeMaterialized += count;
 }
 
 function pc3Materialize(tx, slot, label, ancestors = [], getOnly = false) {
@@ -1554,8 +1556,10 @@ function consumeExecutionFuel(tx, frameId, slot) {
     });
     reject("EXECUTION_FUEL_EXHAUSTED");
   }
-  if (tx.executionBudget) tx.executionBudget.remaining -= 1;
-  else tx.executionFuel -= 1;
+  if (tx.executionBudget) {
+    tx.executionBudget.remaining -= 1;
+    if (tx.profile === EXEC_PROFILE_PC3_S4 && tx.isProbe) tx.executionBudget.probeFuel += 1;
+  } else tx.executionFuel -= 1;
 }
 
 function footprintFromTrace(trace, observedReads, preparedReads, baselineRelations) {
@@ -1659,8 +1663,36 @@ function scopeHFootprint(tx, trace, observedReads, observedShapes, prepared, pla
   const pKey=id=>baselineRelations.has(id)?["P",id]:freshP.has(id)?["p",freshP.get(id)]:null;
   const nKey=id=>baselineNodes.has(id)?["N",id]:freshN.has(id)?["n",freshN.get(id)]:null;
   const epKey=ep=>ep?.sort==="N"?nKey(ep.id):ep?.sort==="P"?pKey(ep.id):null;
-  const localP=id=>freshP.has(id)||region.P.has(id);
-  const localN=id=>freshN.has(id)||region.N.has(id);
+  // A baseline region is not a permanent capability. Rebinding its root
+  // or an ancestor can detach an old subtree while a frame still names it.
+  // Fresh branch-born identities remain local by origin; baseline ones
+  // must still be structurally reachable at each mutation.
+  const changed=new Map(), incoming=new Map();
+  for(const id of region.P){
+    const binding=baselineBindings.get(id);
+    if(binding?.bound && binding.target?.sort==="N"){
+      if(!incoming.has(binding.target.id)) incoming.set(binding.target.id,[]);
+      incoming.get(binding.target.id).push(id);
+    }
+  }
+  const liveBinding=id=>changed.has(id)?changed.get(id):baselineBindings.get(id);
+  const reachableP=(id,seen)=>{
+    if(!region.P.has(id))return false;
+    const binding=liveBinding(id);
+    if(!binding)return false;
+    if(id===plan.slot.id)return true;
+    return binding.owner?.sort==="N"&&reachableN(binding.owner.id,seen);
+  };
+  const reachableN=(id,seen=new Set())=>{
+    if(!region.N.has(id)||seen.has(id))return false;
+    const next=new Set(seen);next.add(id);
+    return (incoming.get(id)??[]).some(p=>{
+      const binding=liveBinding(p);
+      return binding?.bound&&binding.target?.sort==="N"&&binding.target.id===id&&reachableP(p,next);
+    });
+  };
+  const localP=id=>freshP.has(id)||reachableP(id,new Set());
+  const localN=id=>freshN.has(id)||reachableN(id);
   const birth=(map,base,id)=>{
     if(base.has(id)||map.has(id)){unproven=true;return;}
     map.set(id,map.size);
@@ -1700,8 +1732,12 @@ function scopeHFootprint(tx, trace, observedReads, observedShapes, prepared, pla
       }else if(action.op==="rebindRelation"||action.op==="deleteRelation"){
         if(!localP(action.id)||!pKey(action.id))unproven=true;
         if(baselineRelations.has(action.id))writes.add(action.id);
-        if(action.op==="deleteRelation")membership(baselineBindings.get(action.id)??freshBindings.get(action.id));
+        if(action.op==="deleteRelation")membership(liveBinding(action.id)??freshBindings.get(action.id));
         else if(action.target?.sort!=="N"||!freshN.has(action.target.id))unproven=true;
+        if(baselineRelations.has(action.id)){
+          if(action.op==="deleteRelation")changed.set(action.id,null);
+          else changed.set(action.id,{...liveBinding(action.id),bound:true,target:action.target});
+        }
         effects.push([action.op,pKey(action.id),action.target?epKey(action.target):null]);
       }else unproven=true;
     }
@@ -2073,6 +2109,17 @@ export function executePC3S4(session, {entry, growthGrant} = {}) {
   return executeA2Family(session, entry, EXEC_PROFILE_PC3_S4, growthGrant);
 }
 
+function recordS4Accounting(tx,status) {
+  if(tx.profile!==EXEC_PROFILE_PC3_S4)return;
+  const budget=tx.executionBudget;
+  record(tx,{op:"execution-accounting",status,
+    fuelLimit:DEFAULT_EXECUTION_FUEL,fuelUsed:DEFAULT_EXECUTION_FUEL-budget.remaining,
+    probeFuel:budget.probeFuel,realFuel:DEFAULT_EXECUTION_FUEL-budget.remaining-budget.probeFuel,
+    materializationLimit:MATERIALIZATION_LIMIT,
+    materialized:MATERIALIZATION_LIMIT-tx.materializationRemaining,
+    probeMaterialized:budget.probeMaterialized});
+}
+
 function executeA2Family(session, entry, profile, growthGrant) {
   if (entry !== "EXEC") {
     return {
@@ -2112,6 +2159,7 @@ function executeA2Family(session, entry, profile, growthGrant) {
     assertCanonicalSourceRoot(tx);
     const resultRelation = requireRelation(tx.state, runtime);
     const result = projectPlainJSON(tx.state.mo, resultRelation.target);
+    recordS4Accounting(tx,"OK");
     const next = committedSession(tx);
     return {
       session: next,
@@ -2124,6 +2172,7 @@ function executeA2Family(session, entry, profile, growthGrant) {
     };
   } catch (error) {
     if (!error?.diagnostic) throw error;
+    recordS4Accounting(tx,"REJECT");
     return {
       session,
       result: null,

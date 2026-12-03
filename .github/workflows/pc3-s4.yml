@@ -37,4 +37,4 @@ jobs:
           cat research/pc3-s4/legacy.inc >> .pc3/legacy/modules/console/test/main.cpp
           cmake -S .pc3/legacy -B .pc3/build -DCMAKE_BUILD_TYPE=Release -DENABLE_VOCABULARY=OFF
           cmake --build .pc3/build --target rmvm.test --parallel 2
-          .pc3/build/modules/console/test/rmvm.test '--test-case=PC3 S4 exact generated EXEC witness'
+          .pc3/build/modules/console/test/rmvm.test '--test-case=PC3 S4*'

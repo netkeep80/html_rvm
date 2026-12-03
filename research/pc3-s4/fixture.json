@@ -428,5 +428,353 @@
       },
       "result": "$$obj/param2"
     }
+  ],
+  "controls": [
+    {
+      "id": "F01",
+      "source": {
+        "S": {
+          "a": 7,
+          "b": 2
+        },
+        "$rel": [
+          {
+            "$obj": {
+              "$ref": "$ent/S/a"
+            },
+            "$rel": "="
+          },
+          {
+            "$obj": "a",
+            "$rel": "erase",
+            "$sub": {
+              "$ref": "$ent/S"
+            }
+          }
+        ]
+      },
+      "R": 7,
+      "Safter": {
+        "b": 2
+      }
+    },
+    {
+      "id": "F04",
+      "source": {
+        "S": {
+          "a": [
+            1,
+            2
+          ],
+          "b": 2
+        },
+        "$rel": [
+          {
+            "$obj": {
+              "$ref": "$ent/S/a"
+            },
+            "$rel": "foreachobj",
+            "$sub": "="
+          },
+          {
+            "$obj": "a",
+            "$rel": "erase",
+            "$sub": {
+              "$ref": "$ent/S"
+            }
+          }
+        ]
+      },
+      "R": [
+        1,
+        2
+      ],
+      "Safter": {
+        "b": 2
+      }
+    },
+    {
+      "id": "G01",
+      "source": {
+        "S": [
+          7
+        ],
+        "$rel": [
+          {
+            "$obj": [
+              0,
+              1,
+              2
+            ],
+            "$rel": "foreachobj",
+            "$sub": {
+              "$obj": {
+                "$ref": "$obj"
+              },
+              "$rel": "get",
+              "$sub": {
+                "$ref": "$$ent/S"
+              }
+            }
+          }
+        ]
+      },
+      "R": [
+        7,
+        null,
+        null
+      ],
+      "Safter": [
+        7,
+        null,
+        null
+      ],
+      "growth": true
+    },
+    {
+      "id": "G02",
+      "source": {
+        "S": [
+          7
+        ],
+        "$rel": [
+          {
+            "$obj": [
+              0,
+              1,
+              2,
+              2
+            ],
+            "$rel": "foreachobj",
+            "$sub": {
+              "$obj": {
+                "$ref": "$obj"
+              },
+              "$rel": "get",
+              "$sub": {
+                "$ref": "$$ent/S"
+              }
+            }
+          }
+        ]
+      },
+      "R": [
+        7,
+        null,
+        null,
+        null
+      ],
+      "Safter": [
+        7,
+        null,
+        null
+      ],
+      "growth": true
+    },
+    {
+      "id": "HB01",
+      "source": {
+        "$rel": {
+          "$rel/a": {
+            "$rel/x": 1,
+            "$rel/y": 2
+          },
+          "$rel/b": {
+            "$rel/x": 3,
+            "$rel/y": 4
+          }
+        }
+      },
+      "R": {
+        "a": {
+          "x": 1,
+          "y": 2
+        },
+        "b": {
+          "x": 3,
+          "y": 4
+        }
+      }
+    },
+    {
+      "id": "HB03",
+      "source": {
+        "$rel": [
+          {
+            "$obj": {
+              "a": {
+                "x": 1,
+                "y": 2
+              },
+              "b": 0
+            },
+            "$rel": "="
+          },
+          {
+            "$rel/a": {
+              "$obj": "x",
+              "$rel": "erase"
+            },
+            "$rel/b": 3
+          }
+        ]
+      },
+      "R": {
+        "a": {
+          "y": 2
+        },
+        "b": 3
+      }
+    },
+    {
+      "id": "HB04",
+      "source": {
+        "$rel": [
+          {
+            "$obj": {
+              "a": [
+                1
+              ],
+              "b": 0
+            },
+            "$rel": "="
+          },
+          {
+            "$rel/a": {
+              "$obj": [
+                2,
+                3
+              ],
+              "$rel": "union"
+            },
+            "$rel/b": 4
+          }
+        ]
+      },
+      "R": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "b": 4
+      }
+    },
+    {
+      "id": "HB05",
+      "source": {
+        "$rel": [
+          {
+            "$obj": {
+              "a": {
+                "data": {},
+                "out": null
+              },
+              "b": 0
+            },
+            "$rel": "="
+          },
+          {
+            "$rel/a": {
+              "$rel/out": {
+                "$obj": "k",
+                "$rel": "get",
+                "$sub": {
+                  "$ref": "$$rel/a/data"
+                }
+              }
+            },
+            "$rel/b": 2
+          }
+        ]
+      },
+      "R": {
+        "a": {
+          "data": {
+            "k": null
+          },
+          "out": null
+        },
+        "b": 2
+      }
+    },
+    {
+      "id": "E02",
+      "source": {
+        "S": {
+          "func": null
+        },
+        "M": {
+          "$obj": 7,
+          "$rel": "="
+        },
+        "$rel": [
+          {
+            "$obj": {
+              "$ref": "$ent/M"
+            },
+            "$rel": "=",
+            "$sub": {
+              "$ref": "$ent/S/func"
+            }
+          },
+          "$ent/S/func",
+          {
+            "$obj": "json/null",
+            "$rel": "=",
+            "$sub": {
+              "$ref": "$ent/S/func/$rel"
+            }
+          },
+          {
+            "$ref": "$ent/S/func"
+          }
+        ]
+      },
+      "R": null,
+      "Safter": {
+        "func": {
+          "$obj": 7,
+          "$rel": "json/null"
+        }
+      }
+    },
+    {
+      "id": "E03",
+      "source": {
+        "D": 42,
+        "S": {
+          "func": null
+        },
+        "M": {
+          "$obj": {
+            "$ref": "$ent/D"
+          },
+          "$rel": "="
+        },
+        "$rel": [
+          {
+            "$obj": {
+              "$ref": "$ent/M"
+            },
+            "$rel": "=",
+            "$sub": {
+              "$ref": "$ent/S/func"
+            }
+          },
+          "$ent/S/func"
+        ]
+      },
+      "R": 42,
+      "Rtag": "unsigned",
+      "Safter": {
+        "func": {
+          "$obj": {
+            "$ref": "$ent/D"
+          },
+          "$rel": "="
+        }
+      }
+    }
   ]
 }

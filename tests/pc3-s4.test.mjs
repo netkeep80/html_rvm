@@ -313,3 +313,33 @@ test("PC3-S4 E05 generated self-address cycle rollback",()=>{
   const result=rollback(session,executePC3S4,"EXECUTION_FUEL_EXHAUSTED");
   assert.ok(result.attemptedTrace.some(e=>e.op==="execution-fuel"&&e.status==="REJECT"));
 });
+
+const detachedWrite={$obj:ref("$rel/x"),$rel:[0,{$obj:9,$rel:"=",$sub:ref("$obj")}]};
+test("PC3-S4 D01 detached baseline P cannot be written",()=>{
+  rejectH(initH({a:{x:1},b:0},{"$rel/a":detachedWrite,"$rel/b":2}),"H_UNPROVEN_INTERFERENCE");
+});
+test("PC3-S4 D02 detached baseline P may be read through active role",()=>{
+  hSuccess(initH({a:{x:1},b:0},{"$rel/a":{$obj:ref("$rel/x"),$rel:[0,copy("$obj")]},"$rel/b":2}),{a:1,b:2});
+});
+test("PC3-S4 D03 detached branch-born P is local by allocation origin",()=>{
+  hSuccess(initH({a:null,b:0},{"$rel/a":[{"$rel/x":1},detachedWrite],"$rel/b":2}),{a:0,b:2});
+});
+test("PC3-S4 D04 probe work charged separately from actual materialization",()=>{
+  const result=hSuccess(historical.controls.find(c=>c.id==="HB01").source,{a:{x:1,y:2},b:{x:3,y:4}});
+  const a=result.committedTrace.find(e=>e.op==="execution-accounting");
+  assert.equal(a.status,"OK");assert.equal(a.fuelLimit,512);assert.equal(a.materializationLimit,4096);
+  assert.equal(a.realFuel+a.probeFuel,a.fuelUsed);
+  assert.ok(a.probeFuel>0&&a.realFuel>0&&a.fuelUsed<=512);
+  assert.equal(a.materialized,6);assert.equal(a.probeMaterialized,4);
+});
+for(const c of historical.controls)test("PC3-S4 X "+c.id+" native matched local fixture",()=>{
+  const f=c.growth?growthFixture(c.source):null;
+  const session=f?f.session:createPC3S3Session(JSON.stringify(c.source),{rawSource:true});
+  const result=f?grow(session,f.grant):run(session);
+  liveFrames(session,result);
+  assert.deepEqual(result.result,c.R);
+  const expected=JSON.parse(JSON.stringify(c.source));
+  if(Object.hasOwn(c,"Safter"))expected.S=c.Safter;
+  assert.deepEqual(projectPlainJSON(result.session.state.mo,session.sourceRoot),expected);
+  if(c.Rtag)assert.equal(result.session.numericTags.get(result.session.state.mo.relations.get(result.resultSlot.id).target.id),c.Rtag);
+});
