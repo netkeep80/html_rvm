@@ -1,0 +1,17 @@
+format: repo-guard/requirement-v1
+id: HRVM-MO-PC4-A-001
+normative: "### HRVM-MO-PC4-A-001 — The experimental PC4 O-role profile MUST distinguish an absent O, its actual literal occurrence and a resolved reference occurrence, reject simultaneous explicit forms before role preparation, preserve live source reflection and existing transaction, ownership and H checks, and leave the default PC3 profile unchanged."
+lifecycle: { accepted: false, current: false, published: false }
+relations:
+  - predicates: [ derives_from ]
+    target: { kind: requirement, id: HRVM-MO-PC3-S6B2-001 }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc2/a1-contextual-json.mjs" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc3-s5c1/deadline.mjs" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc4-a/README.md" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc4-a/fixtures.json" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "tests/pc4-a.test.mjs" }

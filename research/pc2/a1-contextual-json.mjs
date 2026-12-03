@@ -23,6 +23,8 @@ import { subjectivateNaturalJSON } from "../pc1/j1-natural-json.mjs";
 
 export const PC2_A1_ROOT_SOURCE_SLOT = "j1:source-root";
 const ROLE_KEY = Object.freeze({ O: "$obj", R: "$rel", S: "$sub" });
+const PC4_O_REF = "$objref";
+const PC4_O_PROFILE = "obj-role-v1";
 const ROLE_NAME = Object.freeze({ ent: "E", obj: "O", rel: "R", sub: "S" });
 const A1_ADMITTED_PRIMITIVES = new Set(["=", "add_entity"]);
 const A2_ADMITTED_PRIMITIVES = new Set([
@@ -213,6 +215,7 @@ function beginProbeTransaction(tx) {
   };
   if (tx.clockProfile) {probe.clockProfile=tx.clockProfile;probe.clockRead=tx.clockRead;}
   if(tx.s6bProfile)probe.s6bProfile=tx.s6bProfile;
+  if(tx.pc4Profile)probe.pc4Profile=tx.pc4Profile;
   if (tx.executionBudget) probe.executionBudget = tx.executionBudget;
   else probe.executionFuel = tx.executionFuel;
   if (isPC3(tx.profile)){probe.materializationLimit=tx.materializationLimit;probe.materializationRemaining=tx.materializationRemaining;}
@@ -2236,7 +2239,19 @@ function executeEntity(tx, callerFrame, modelSlot) {
   if (!controllerSlot) return executeLambdaObject(tx, callerFrame, modelSlot);
 
   const callerR = roleSlot(tx.state, callerFrame, "R");
-  const O = members.has(ROLE_KEY.O)
+  let O;
+  if (tx.pc4Profile === PC4_O_PROFILE) {
+    // Select the source form before resolving any role. A literal is its
+    // actual member occurrence, not a dereferenced descriptor or a copy.
+    const local = members.get(ROLE_KEY.O), reference = members.get(PC4_O_REF);
+    if (local && reference) reject("PC4_OBJ_ROLE_CONFLICT");
+    if (reference) {
+      const term = readRelation(tx, reference);
+      if (term.target.sort !== "N" || tx.state.mo.nodes.get(term.target.id)?.kind !== "string")
+        reject("PC4_OBJREF_TYPE");
+      O = resolveWithLoad(tx, callerFrame, projectValue(tx, term.target)).slot;
+    } else O = local ?? callerR;
+  } else O = members.has(ROLE_KEY.O)
     ? prepareRoleTerm(tx, callerFrame, members.get(ROLE_KEY.O), { lvalue: false }).slot
     : callerR;
   const controller = prepareController(tx, callerFrame, controllerSlot);
@@ -2303,7 +2318,8 @@ function executeSlot(tx, frameId, slot) {
   const { members } = objectMembers(tx, slot);
   if (members.has(ROLE_KEY.R)) return executeEntity(tx, frameId, slot);
   if (isA2Family(tx.profile) && slot.id === PC2_A1_ROOT_SOURCE_SLOT &&
-      (members.has(ROLE_KEY.O) || members.has(ROLE_KEY.S))) {
+      (members.has(ROLE_KEY.O) || members.has(ROLE_KEY.S) ||
+       (tx.pc4Profile === PC4_O_PROFILE && members.has(PC4_O_REF)))) {
     reject("NO_CONTROLLER");
   }
   return executeLambdaObject(tx, frameId, slot);
@@ -2438,15 +2454,17 @@ export function executePC3S4(session, {entry, growthGrant,backend="reference",re
 
 // Internal entry for the isolated deadline worker. Do not call synchronously
 // from a host that needs cancellation. No operation-count rejection.
-export function executePC3S4DeadlineCore(session,{growthGrant,materialization=4096,countOperations=false,clockProfile,clockRead,s6bProfile}={}){
+export function executePC3S4DeadlineCore(session,{growthGrant,materialization=4096,countOperations=false,clockProfile,clockRead,s6bProfile,pc4Profile}={}){
   if(!Number.isSafeInteger(materialization)||materialization<1||materialization>MAX_S5C_MATERIALIZATION||typeof countOperations!=="boolean")
     return {session,result:null,resultSlot:null,hostFrame:null,diagnostic:"INVALID_RESOURCE_PROFILE",attemptedTrace:[],committedTrace:[]};
   if((clockProfile!==undefined&&clockProfile!==S6_CLOCK)||(clockRead!==undefined&&clockProfile!==S6_CLOCK))
     return {session,result:null,resultSlot:null,hostFrame:null,diagnostic:"INVALID_CLOCK_PROFILE",attemptedTrace:[],committedTrace:[]};
   if(s6bProfile!==undefined&&s6bProfile!==S6B_PROFILE&&s6bProfile!==S6B_TEXT_PROFILE)
     return {session,result:null,resultSlot:null,hostFrame:null,diagnostic:"INVALID_S6B_PROFILE",attemptedTrace:[],committedTrace:[]};
+  if(pc4Profile!==undefined&&pc4Profile!==PC4_O_PROFILE)
+    return {session,result:null,resultSlot:null,hostFrame:null,diagnostic:"INVALID_PC4_PROFILE",attemptedTrace:[],committedTrace:[]};
   const read=clockRead===undefined?()=>Math.floor(globalThis.performance.now()*1000):clockRead;
-  return executeA2Family(session,"EXEC",EXEC_PROFILE_PC3_S4,growthGrant,"indexed",undefined,{fuel:null,materialization,timed:true,countOperations,clockProfile,clockRead:read,s6bProfile});
+  return executeA2Family(session,"EXEC",EXEC_PROFILE_PC3_S4,growthGrant,"indexed",undefined,{fuel:null,materialization,timed:true,countOperations,clockProfile,clockRead:read,s6bProfile,pc4Profile});
 }
 
 function recordS4Accounting(tx,status) {
@@ -2480,6 +2498,7 @@ function executeA2Family(session, entry, profile, growthGrant,backend="reference
   const tx = beginTransaction(session, { profile,backend,resources });
   if(resources.clockProfile){tx.clockProfile=resources.clockProfile;tx.clockRead=resources.clockRead;}
   if(resources.s6bProfile)tx.s6bProfile=resources.s6bProfile;
+  if(resources.pc4Profile)tx.pc4Profile=resources.pc4Profile;
   try {
     if (isS3Family(profile) && !tx.numericTags) reject("NUMERIC_METADATA_REQUIRED");
     if (profile === EXEC_PROFILE_PC3_S4 && growthGrant !== undefined) {
