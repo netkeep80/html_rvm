@@ -15,3 +15,7 @@ relations:
     target: { kind: artifact, path: "research/pc2/a1-contextual-json.mjs" }
   - predicates: [ verified_by ]
     target: { kind: artifact, path: "tests/pc3-s5c1-resource.test.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s5c1/old-stage.sh" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s5c1/compare-stage.mjs" }

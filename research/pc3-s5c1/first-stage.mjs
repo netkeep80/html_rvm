@@ -1,6 +1,7 @@
 // S5C.1 exploratory historical stage execution, no corpus output.
 import assert from "node:assert/strict";
-import {readFileSync} from "node:fs";
+import {readFileSync,writeFileSync} from "node:fs";
+import {projectPlainJSONIndexed} from "../../src/mo-json.js";
 import {createHash} from "node:crypto";
 import {performance} from "node:perf_hooks";
 import {createPC3S3Session,executePC3S4} from "../pc2/a1-contextual-json.mjs";
@@ -27,7 +28,7 @@ try{
  const setupMs=Math.round(performance.now()-t),before=digest(input);
  if(global.gc)global.gc();
  phase="native indexed stage execution";
- const resourceProfile={fuel:524288,materialization:262144};
+ const resourceProfile={fuel:1048576,materialization:262144};
  const start=performance.now(),run=executePC3S4(input,{entry:"EXEC",backend:"indexed",resourceProfile});
  const executionMs=Math.round(performance.now()-start),peakRSSKiB=process.resourceUsage().maxRSS;
  phase="observations";
@@ -52,7 +53,34 @@ try{
    console.log("S5C.1 NATIVE REJECT EXACT ROLLBACK",JSON.stringify(summary));
    console.log("S5C STATUS",JSON.stringify({CalculateMeanValues:"REJECT",CalculateTotalValues:"NOT_RUN",PrepareFullReport:"NOT_RUN",oldStageComparison:"NOT_RUN",S6:"NOT_RUN",stageParity:false}));
  }else{
-   console.log("S5C.1 NATIVE SUCCESS CANDIDATE",JSON.stringify({...summary,resultHash:hash(JSON.stringify(run.result))}));
+   phase="successful stage capture";
+   assert.ok(process.argv[4],"private capture path required");
+   const s=run.session,m=s.state.mo,root=m.relations.get(s.namespace.get("#")).target;
+   assert.deepEqual(run.result,{tmp:null});
+   assert.deepEqual(s.registry.get("#"),corpus);
+   assert.deepEqual(projectPlainJSONIndexed(m,s.sourceRoot),source);
+   const full=projectPlainJSONIndexed(m,root);
+   const {MeasValues,...original}=full;
+   assert.ok(Array.isArray(MeasValues));
+   assert.deepEqual(original,corpus);
+   const byOwner=new Map();
+   for(const [id,p] of m.relations)if(p.owner.sort==="N"&&["key","index"].includes(p.label.kind)){
+     let list=byOwner.get(p.owner.id);if(!list)byOwner.set(p.owner.id,list=[]);list.push([id,p]);
+   }
+   const matches=(byOwner.get(root.id)??[]).filter(([,p])=>p.label.kind==="key"&&p.label.value==="MeasValues");
+   assert.equal(matches.length,1);const [slot,relation]=matches[0];
+   assert.ok(m.used.P.has(slot));assert.ok(m.used.N.has(relation.target.id));
+   assert.ok(!input.state.mo.used.P.has(slot));assert.ok(!input.state.mo.used.N.has(relation.target.id));
+   const tags=[];
+   function visit(ep,path=[]){
+     const n=m.nodes.get(ep.id);
+     if(n.kind==="number"){const tag=s.numericTags.get(ep.id);assert.ok(tag);tags.push([JSON.stringify(path),tag]);}
+     if(n.kind==="object"||n.kind==="array")for(const [,p] of byOwner.get(ep.id)??[])visit(p.target,[...path,p.label.value]);
+   }
+   visit(relation.target);
+   writeFileSync(process.argv[4],JSON.stringify({stage:stages[0],R:run.result.tmp,MeasValues,tags}),{mode:0o600});
+   assert.equal(run.committedTrace.length,run.attemptedTrace.length);
+   console.log("S5C.1 NATIVE SUCCESS CANDIDATE",JSON.stringify({...summary,resultHash:hash(JSON.stringify(run.result)),producedRows:MeasValues.length,numericTags:tags.length,producedSlot:slot,producedOwner:relation.target.id}));
    console.log("S5C STATUS",JSON.stringify({CalculateMeanValues:"SUCCESS_NOT_COMPARED",CalculateTotalValues:"NOT_RUN",PrepareFullReport:"NOT_RUN",oldStageComparison:"REQUIRED",S6:"NOT_RUN",stageParity:false}));
  }
 }catch(e){

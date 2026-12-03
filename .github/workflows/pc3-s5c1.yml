@@ -39,4 +39,11 @@ jobs:
           test "$(git -C .pc3/legacy hash-object 'modules/console/test/#.json')" = 59e29c60fe8e12f484f2d5da53719c1de5eb3e6a
           test "$(git -C .pc3/legacy hash-object modules/console/test/performance.json)" = a4d567df6de219db20d6e71739e2218292bcd097
           node --test tests/pc3-s5c1-resource.test.mjs
-          node --expose-gc --max-old-space-size=4096 research/pc3-s5c1/first-stage.mjs '.pc3/legacy/modules/console/test/#.json' .pc3/legacy/modules/console/test/performance.json
+          umask 077
+          W="$(mktemp -d)"
+          trap 'rm -rf "$W"' EXIT
+          node --expose-gc --max-old-space-size=4096 research/pc3-s5c1/first-stage.mjs '.pc3/legacy/modules/console/test/#.json' .pc3/legacy/modules/console/test/performance.json "$W/new-stage.json"
+          if test -s "$W/new-stage.json"; then
+            bash research/pc3-s5c1/old-stage.sh .pc3/legacy "$W/old-stage.json"
+            node research/pc3-s5c1/compare-stage.mjs "$W/old-stage.json" "$W/new-stage.json"
+          fi
