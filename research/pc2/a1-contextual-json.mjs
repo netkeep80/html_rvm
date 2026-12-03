@@ -35,6 +35,7 @@ const EXEC_PROFILE_PC3 = "PC3_S1";
 const EXEC_PROFILE_PC3_S2 = "PC3_S2";
 const EXEC_PROFILE_PC3_S3 = "PC3_S3";
 const EXEC_PROFILE_PC3_S4 = "PC3_S4";
+const S6_CLOCK = "steady_clock/microseconds";
 const isS3Family = profile => profile === EXEC_PROFILE_PC3_S3 || profile === EXEC_PROFILE_PC3_S4;
 const isS2Family = profile => profile === EXEC_PROFILE_PC3_S2 || isS3Family(profile);
 const isPC3 = profile => profile === EXEC_PROFILE_PC3 || isS2Family(profile);
@@ -205,6 +206,7 @@ function beginProbeTransaction(tx) {
     capability: cloneCapability(tx.capability),
     ...(tx.profile === EXEC_PROFILE_PC3_S4 ? {growthGrant: tx.growthGrant, multiHDepth: (tx.multiHDepth ?? 0) + 1, shapeDependencies:[], isProbe:true} : {})
   };
+  if (tx.clockProfile) {probe.clockProfile=tx.clockProfile;probe.clockRead=tx.clockRead;}
   if (tx.executionBudget) probe.executionBudget = tx.executionBudget;
   else probe.executionFuel = tx.executionFuel;
   if (isPC3(tx.profile)){probe.materializationLimit=tx.materializationLimit;probe.materializationRemaining=tx.materializationRemaining;}
@@ -1671,8 +1673,23 @@ function primitiveConditional(tx, frameId, name) {
   if (branch) return executeSlot(tx, frame.parent, roleSlot(tx.state, frameId, branch));
 }
 
+// S6a: a host observation, not an ordinary deterministic primitive.
+// No host read in H independence proofs or iterator capabilities.
+function primitiveS6Clock(tx,frameId){
+  if(tx.isProbe||tx.multiHDepth)reject("CLOCK_H_UNPROVEN_EFFECT");
+  if(tx.capability)reject("ITERATOR_UNPROVEN_EFFECT");
+  if(typeof tx.clockRead!=="function")reject("CLOCK_UNAVAILABLE");
+  let value;
+  try{value=tx.clockRead();}catch{reject("CLOCK_UNAVAILABLE");}
+  if(!Number.isSafeInteger(value)||Object.is(value,-0))reject("CLOCK_INVALID_READING");
+  record(tx,{op:"host.clock",name:S6_CLOCK,frame:frameId,value,status:"OBSERVED"});
+  if(tx.lastClock!==undefined&&value<tx.lastClock)reject("CLOCK_DECREASING");
+  tx.lastClock=value;
+  writeScalarToR(tx,frameId,value,new Map([["[]","signed"]]));
+}
 function dispatchPrimitive(tx, frameId, name) {
   record(tx, { op: "primitive-dispatch", frame: frameId, name });
+  if (tx.clockProfile && name === S6_CLOCK) return primitiveS6Clock(tx,frameId);
   if (name === "=") return primitiveCopy(tx, frameId);
   if (name === "add_entity") {
     if (tx.capability) reject("ITERATOR_UNPROVEN_EFFECT");
@@ -2161,7 +2178,8 @@ function executeSlot(tx, frameId, slot) {
     const admitted = isA2Family(tx.profile) ? A2_ADMITTED_PRIMITIVES : A1_ADMITTED_PRIMITIVES;
     if (admitted.has(name) || (isPC3(tx.profile) && name === "get") ||
         (isS2Family(tx.profile) && S2_CONDITIONALS.has(name)) ||
-        (isS3Family(tx.profile) && S3_PRIMITIVES.has(name))) return dispatchPrimitive(tx, frameId, name);
+        (isS3Family(tx.profile) && S3_PRIMITIVES.has(name)) ||
+        (tx.clockProfile && name === S6_CLOCK)) return dispatchPrimitive(tx, frameId, name);
     if (!isA2Family(tx.profile)) reject("UNKNOWN_CONTROLLER");
     const resolved = resolveWithLoad(tx, frameId, name);
     record(tx, { op: "exec-address", frame: frameId, address: name, slot: resolved.slot.id });
@@ -2314,10 +2332,13 @@ export function executePC3S4(session, {entry, growthGrant,backend="reference",re
 
 // Internal entry for the isolated deadline worker. Do not call synchronously
 // from a host that needs cancellation. No operation-count rejection.
-export function executePC3S4DeadlineCore(session,{growthGrant,materialization=4096,countOperations=false}={}){
+export function executePC3S4DeadlineCore(session,{growthGrant,materialization=4096,countOperations=false,clockProfile,clockRead}={}){
   if(!Number.isSafeInteger(materialization)||materialization<1||materialization>MAX_S5C_MATERIALIZATION||typeof countOperations!=="boolean")
     return {session,result:null,resultSlot:null,hostFrame:null,diagnostic:"INVALID_RESOURCE_PROFILE",attemptedTrace:[],committedTrace:[]};
-  return executeA2Family(session,"EXEC",EXEC_PROFILE_PC3_S4,growthGrant,"indexed",undefined,{fuel:null,materialization,timed:true,countOperations});
+  if((clockProfile!==undefined&&clockProfile!==S6_CLOCK)||(clockRead!==undefined&&clockProfile!==S6_CLOCK))
+    return {session,result:null,resultSlot:null,hostFrame:null,diagnostic:"INVALID_CLOCK_PROFILE",attemptedTrace:[],committedTrace:[]};
+  const read=clockRead===undefined?()=>Math.floor(globalThis.performance.now()*1000):clockRead;
+  return executeA2Family(session,"EXEC",EXEC_PROFILE_PC3_S4,growthGrant,"indexed",undefined,{fuel:null,materialization,timed:true,countOperations,clockProfile,clockRead:read});
 }
 
 function recordS4Accounting(tx,status) {
@@ -2349,6 +2370,7 @@ function executeA2Family(session, entry, profile, growthGrant,backend="reference
   const resources=deadlineResources??admitResourceProfile(resourceProfile,backend);
   if(!resources)return {session,result:null,resultSlot:null,hostFrame:null,diagnostic:"INVALID_RESOURCE_PROFILE",attemptedTrace:[],committedTrace:[]};
   const tx = beginTransaction(session, { profile,backend,resources });
+  if(resources.clockProfile){tx.clockProfile=resources.clockProfile;tx.clockRead=resources.clockRead;}
   try {
     if (isS3Family(profile) && !tx.numericTags) reject("NUMERIC_METADATA_REQUIRED");
     if (profile === EXEC_PROFILE_PC3_S4 && growthGrant !== undefined) {

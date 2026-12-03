@@ -1,0 +1,3 @@
+# PC3 S6a — monotonic clock and historical performance closure
+
+Author accepted design: Issue #61 comment 7384188991, acceptance 7384247286. Base b77ef31f4900fd65a23087be91694c3b42d11ab6. This first candidate implements only the explicit deadline-worker clock admission and local counterexamples. Full original performance.json comparison, stage-4/5 snapshots and native C++ evidence remain mandatory; no full parity claim is made. Clock reads cannot be undone physically; attempted trace is diagnostic, committed trace and MO writes roll back on rejection. No new file effects, no fuel, no change to default profiles. Internal callback is for deterministic local tests only; actual worker uses monotonic performance.now() in integer microseconds.
