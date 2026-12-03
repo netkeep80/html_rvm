@@ -17,3 +17,5 @@ relations:
     target: { kind: artifact, path: "tests/pc4-b2b.test.mjs" }
   - predicates: [ verified_by ]
     target: { kind: artifact, path: ".github/workflows/pc4-b2b.yml" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc4-b2b/legacy.inc" }
