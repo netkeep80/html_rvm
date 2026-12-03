@@ -24,6 +24,8 @@ function s5c2Telemetry(tx,event,stage){
     realOperations:budget.operations-budget.probeFuel,probeOperations:budget.probeFuel,
     probe:!!tx.isProbe,multiHDepth:tx.multiHDepth??0,
     currentTraceEvents:tx.attemptedTrace.length,
+    readLedger:tx.readDependencies.length,shapeLedger:tx.shapeDependencies?.length??0,
+    captureDepth:tx.dependencyCaptureDepth??0,
     capabilityAdmissionProved:s5c2CapabilityProved,capabilityAdmissionFallback:s5c2CapabilityFallback,
     localMaterialized:tx.materializationLimit-tx.materializationRemaining,
     probeMaterialized:budget.probeMaterialized,

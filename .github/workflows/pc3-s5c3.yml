@@ -10,6 +10,7 @@ on:
       - "research/pc2/a1-contextual-json.mjs"
       - "research/pc3-s5c3/**"
       - "tests/pc3-s5c3-deferred-grant.test.mjs"
+      - "tests/pc3-s5c3-ledger-lifetime.test.mjs"
       - "research/pc3-s5c1/deadline.mjs"
       - "research/pc3-oracle-a/**"
       - ".github/workflows/pc3-s5c3.yml"
@@ -40,7 +41,7 @@ jobs:
           test "$(git -C .pc3/legacy rev-parse HEAD^{tree})" = 38c6093318d4367ccb844961c92af517901e602e
           test "$(git -C .pc3/legacy hash-object 'modules/console/test/#.json')" = 59e29c60fe8e12f484f2d5da53719c1de5eb3e6a
           test "$(git -C .pc3/legacy hash-object modules/console/test/performance.json)" = a4d567df6de219db20d6e71739e2218292bcd097
-          node --test tests/pc3-s5c3-deferred-grant.test.mjs
+          node --test tests/pc3-s5c3-deferred-grant.test.mjs tests/pc3-s5c3-ledger-lifetime.test.mjs
           umask 077
           W="$(mktemp -d)"
           trap 'rm -rf "$W"' EXIT
