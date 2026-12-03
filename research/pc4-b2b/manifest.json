@@ -1,0 +1,138 @@
+{
+  "legacyCommit": "9d5f2000aba2c2ece0121f1d6bc84721a8728e7a",
+  "legacyTree": "38c6093318d4367ccb844961c92af517901e602e",
+  "corpusTree": "91876c9162327a18748c9eb6758cad1fdeaba9c2",
+  "profile": "role-forms-v1",
+  "fixtureBlobs": {
+    "research/pc3-s6b/fixtures.json": "7e7cdcc5b485193f91f35ddeadf66694fcc3f66c",
+    "research/pc3-s6b2/fixtures.json": "5eede25d6fff6b59cc7e1aa24688a29032a572ac"
+  },
+  "sites": {
+    "E05": [
+      [
+        [
+          "$sub"
+        ],
+        "$obj",
+        "$ent/message"
+      ]
+    ],
+    "E14": [
+      [
+        [
+          "$obj",
+          0
+        ],
+        "$sub",
+        "$rel/name"
+      ]
+    ],
+    "E15": [
+      [
+        [
+          0
+        ],
+        "$sub",
+        "$rel/name"
+      ]
+    ],
+    "T06": [
+      [
+        [
+          "$obj",
+          0,
+          "$obj"
+        ],
+        "$obj",
+        "$ent/value"
+      ]
+    ],
+    "T07": [
+      [
+        [
+          "$obj",
+          0,
+          "$sub",
+          "$obj"
+        ],
+        "$obj",
+        "$obj"
+      ]
+    ],
+    "T14": [
+      [
+        [
+          "$sub",
+          "$obj"
+        ],
+        "$sub",
+        "$ent/value"
+      ]
+    ],
+    "F01": [
+      [
+        [
+          0
+        ],
+        "$sub",
+        "$rel/id"
+      ],
+      [
+        [
+          1
+        ],
+        "$obj",
+        "pc2-ent-1"
+      ],
+      [
+        [
+          1
+        ],
+        "$sub",
+        "$rel/value"
+      ]
+    ]
+  },
+  "originals": [
+    [
+      "ToXML.test.json",
+      "6c6fe60e5e68a1953ad920982624745bb4675d53",
+      901
+    ],
+    [
+      "catch.test.json",
+      "cf090bc2ca75e7a2f793673d84e7feed911a8ebf",
+      182
+    ],
+    [
+      "file_database_test.json",
+      "b35a6a9f79d7ed3b41bcb0ce500f32c1d9aac092",
+      83
+    ],
+    [
+      "throw.rose.test.json",
+      "ab3459f68025d3726a6143daef49b4f0784328f1",
+      77
+    ],
+    [
+      "throw.test.json",
+      "75e381a22a3416b709b6e0e532f0b4b51c8db0c1",
+      82
+    ],
+    [
+      "version.json",
+      "1eb37f6dfc23ad1e7c9235fd0652a913db4283f3",
+      60
+    ],
+    [
+      "version.rose.json",
+      "9899a2a0e91e385694b5c8237e7cf72caa4353f0",
+      50
+    ],
+    [
+      "where_test.rose.json",
+      "3f85f217fd2855a0365abf2c0758658e75e451ca",
+      100
+    ]
+  ]
+}

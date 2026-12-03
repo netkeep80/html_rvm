@@ -1,0 +1,57 @@
+name: PC4 — B2b native remaining corpus
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+    branches: [main]
+    paths:
+      - "research/pc4-b2b/**"
+      - "tests/pc4-b2b.test.mjs"
+      - "research/pc2/a1-contextual-json.mjs"
+      - "research/pc3-s6b/**"
+      - "research/pc3-s6b2/**"
+      - "research/pc3-s5c1/deadline.mjs"
+      - ".github/workflows/pc4-b2b.yml"
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: netkeep80/jsonRVM
+          ref: 9d5f2000aba2c2ece0121f1d6bc84721a8728e7a
+          path: .pc3/legacy
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "24"
+      - name: Native paired profiles and retained legacy observations
+        run: |
+          set -euo pipefail
+          test "$(git -C .pc3/legacy rev-parse HEAD)" = 9d5f2000aba2c2ece0121f1d6bc84721a8728e7a
+          test "$(git -C .pc3/legacy rev-parse HEAD^{tree})" = 38c6093318d4367ccb844961c92af517901e602e
+          test "$(git -C .pc3/legacy rev-parse HEAD:modules/console/test)" = 91876c9162327a18748c9eb6758cad1fdeaba9c2
+          node --test tests/pc3-s6b.test.mjs tests/pc3-s6b2.test.mjs tests/pc4-b2b.test.mjs
+          node research/pc4-b2b/originals.mjs .pc3/legacy/modules/console/test
+          export PC3_S6B_FIXTURES="$PWD/research/pc3-s6b/fixtures.json"
+          export PC3_S6B_DIFFERENCES="$PWD/research/pc3-s6b/legacy-differences.json"
+          export PC3_S6B_CORPUS="$PWD/.pc3/legacy/modules/console/test"
+          export PC3_S6B2_FIXTURES="$PWD/research/pc3-s6b2/fixtures.json"
+          export PC3_S6B2_CORPUS="$PC3_S6B_CORPUS"
+          umask 077
+          export PC3_S6B2_TEMP="$(mktemp -d)"
+          trap 'rm -rf "$PC3_S6B2_TEMP"' EXIT
+          cat research/pc3-s6b/legacy.inc research/pc3-s6b2/legacy.inc research/pc4-b2b/legacy.inc >> .pc3/legacy/modules/console/test/main.cpp
+          cmake -S .pc3/legacy -B .pc3/build -DCMAKE_BUILD_TYPE=Release -DENABLE_VOCABULARY=OFF
+          cmake --build .pc3/build --target rmvm.test --parallel 2
+          .pc3/build/modules/console/test/rmvm.test '--test-case=PC3 S6b1*'
+          .pc3/build/modules/console/test/rmvm.test '--test-case=PC3 S6b2*' | tee "$PC3_S6B2_TEMP/s6b2.log"
+          grep -F 'S6b2 ORIGINAL ToXML.test.json THROW R_type=string result_bytes=53 source_unchanged=1 added_files=0 stdout_bytes=0' "$PC3_S6B2_TEMP/s6b2.log"
+          grep -F 'S6b2 ORIGINAL file_database_test.json THROW R_type=null result_bytes=4 source_unchanged=1 added_files=0 stdout_bytes=0' "$PC3_S6B2_TEMP/s6b2.log"
+          .pc3/build/modules/console/test/rmvm.test '--test-case=PC4 B2b*'
