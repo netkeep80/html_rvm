@@ -1,0 +1,35 @@
+format: repo-guard/requirement-v1
+id: HRVM-MO-PC3-S5C2-001
+normative: "### HRVM-MO-PC3-S5C2-001 — PC3 S5C.2 MUST execute the actual pinned historical two-stage prefix on one genuine carrier under an external deadline, preserve exact rollback on refusal, and compare the produced roots and stage result with the native historical stage-2 snapshot before claiming parity."
+lifecycle: { accepted: false, current: false, published: false }
+relations:
+  - predicates: [ derives_from ]
+    target: { kind: requirement, id: HRVM-MO-PC3-S5C1-001 }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc3-s5c2/README.md" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s5c2/prefix.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s5c2/deadline-stage.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s5c2/deadline-stage-worker.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s5c2/old-stage.sh" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s5c2/compare-stage.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: ".github/workflows/pc3-s5c2.yml" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s5c2/diagnose.sh" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s5c2/instrument-reject.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s5c2/reduced-diagnostic.mjs" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc2/a1-contextual-json.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "tests/pc3-s5c2-admission.test.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s5c2/instrument-progress.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "tests/pc3-s5c2-indexed-admission.test.mjs" }
