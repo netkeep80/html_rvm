@@ -512,7 +512,7 @@ const emptyDelta = () => ({born:{N:[],P:[]},dead:{N:[],P:[]}});
 class ReversibleMOTransaction {
   #state; #draft; #order; #next; #owners=new Map(); #targets=new Map(); #coordinates=new Map();
   #journal=[]; #marks=[]; #closed=false;
-  #counts={attempted:0,ok:0,rejected:0,refused:0,undoneRecords:0,savepoints:0,fullClones:1,snapshots:0,fullValidations:1,pointReads:0,usedReads:0,rootReads:0,coordinateReads:0,incidenceReads:0,relationRecordsRead:0};
+  #counts={attempted:0,ok:0,rejected:0,refused:0,undoneRecords:0,savepoints:0,fullClones:1,snapshots:0,fullValidations:1,pointReads:0,usedReads:0,rootReads:0,coordinateReads:0,incidenceReads:0,relationRecordsRead:0,baselineReads:0,baselineUsedReads:0,baselineRootReads:0,baselinePreimages:0};
   constructor(state) {
     validateMOState(state);
     this.#state=cloneMOState(state);
@@ -558,11 +558,17 @@ class ReversibleMOTransaction {
   }
   #write(sort,id,value){
     const old=this.#map(sort).get(id),rank=this.#order[sort].get(id);
+    for(const mark of this.#marks)if(mark.baseline&&!mark.baseline.records[sort].has(id)){
+      mark.baseline.records[sort].set(id,old);this.#counts.baselinePreimages++;
+    }
     this.#journal.push({kind:"record",sort,id,old,rank});
     this.#rawWrite(sort,id,value,value===undefined?undefined:rank??this.#next[sort]++);
   }
   #addUsed(sort,id){
     if(!this.#state.used[sort].has(id)){
+      for(const mark of this.#marks)if(mark.baseline&&!mark.baseline.added[sort].has(id)){
+        mark.baseline.added[sort].add(id);this.#counts.baselinePreimages++;
+      }
       this.#journal.push({kind:"used",sort,id});
       this.#state.used[sort].add(id);
     }
@@ -570,6 +576,9 @@ class ReversibleMOTransaction {
   #setRoots(roots){
     const old=this.#state.roots;
     if(old.length===roots.length&&old.every((ep,i)=>sameEndpoint(ep,roots[i])))return;
+    for(const mark of this.#marks)if(mark.baseline&&mark.baseline.roots===undefined){
+      mark.baseline.roots=old;this.#counts.baselinePreimages++;
+    }
     this.#journal.push({kind:"roots",old});
     this.#state.roots=roots;
   }
@@ -633,11 +642,45 @@ class ReversibleMOTransaction {
       return {admission:"ADMITTED",outcome:{status:"REJECT",diagnostic:error.diagnostic,return:null,semanticChange:false},...emptyDelta()};
     }
   }
-  savepoint(){
+  savepoint({retainBaseline=false,canonicalOrder=false}={}){
     this.#open();
     const token=Object.freeze({});
-    this.#marks.push({token,...this.#position()});this.#counts.savepoints++;
+    const mark={token,...this.#position(),canonicalOrder};
+    if(retainBaseline)mark.baseline={records:{N:new Map(),P:new Map()},added:{N:new Set(),P:new Set()},roots:undefined};
+    this.#marks.push(mark);this.#counts.savepoints++;
     return token;
+  }
+  #baseline(token){
+    this.#open();
+    const mark=this.#marks.find(m=>m.token===token);
+    if(!mark?.baseline)throw new Error("MO_BASELINE_REQUIRED");
+    return mark.baseline;
+  }
+  readAt(token,endpoint){
+    const baseline=this.#baseline(token),ep=normalizeEndpoint(endpoint),records=baseline.records[ep.sort];
+    this.#counts.baselineReads++;
+    const value=records.has(ep.id)?records.get(ep.id):this.#map(ep.sort).get(ep.id);
+    return value===undefined?undefined:cloneJSON(value);
+  }
+  hasUsedAt(token,endpoint){
+    const baseline=this.#baseline(token),ep=normalizeEndpoint(endpoint);
+    this.#counts.baselineUsedReads++;
+    return !baseline.added[ep.sort].has(ep.id)&&this.#state.used[ep.sort].has(ep.id);
+  }
+  readRootsAt(token){
+    const baseline=this.#baseline(token);
+    this.#counts.baselineRootReads++;
+    return cloneJSON(baseline.roots??this.#state.roots);
+  }
+  #canonicalMark(){return this.#marks.findLast(m=>m.canonicalOrder);}
+  #compareRank(sort,a,b){
+    const ra=this.#order[sort].get(a),rb=this.#order[sort].get(b),mark=this.#canonicalMark();
+    if(mark){
+      const oldA=ra<mark.next[sort],oldB=rb<mark.next[sort];
+      if(oldA!==oldB)return oldA?-1:1;
+      if(oldA)return a.localeCompare(b)||ra-rb;
+    }
+    return ra-rb;
   }
   #top(token){
     this.#open();
@@ -674,7 +717,7 @@ class ReversibleMOTransaction {
   }
   #query(index,key){
     const ids=[...(index.get(key)??[])];
-    ids.sort((a,b)=>this.#order.P.get(a)-this.#order.P.get(b));
+    ids.sort((a,b)=>this.#compareRank("P",a,b));
     this.#counts.relationRecordsRead+=ids.length;
     return ids.map(id=>[id,cloneJSON(this.#state.relations.get(id))]);
   }
@@ -711,7 +754,15 @@ class ReversibleMOTransaction {
     return copy;
   }
   accounting(){
-    this.#open();return {...this.#counts,journalRecords:this.#journal.length,openSavepoints:this.#marks.length,
+    this.#open();
+    let retainedRecordPreimages=0,retainedUsedPreimages=0,retainedRootPreimages=0;
+    for(const m of this.#marks)if(m.baseline){
+      retainedRecordPreimages+=m.baseline.records.N.size+m.baseline.records.P.size;
+      retainedUsedPreimages+=m.baseline.added.N.size+m.baseline.added.P.size;
+      if(m.baseline.roots!==undefined)retainedRootPreimages++;
+    }
+    return {...this.#counts,journalRecords:this.#journal.length,openSavepoints:this.#marks.length,
+      retainedRecordPreimages,retainedUsedPreimages,retainedRootPreimages,
       N:this.#state.nodes.size,P:this.#state.relations.size,ownerBuckets:this.#owners.size,targetBuckets:this.#targets.size,coordinateBuckets:this.#coordinates.size};
   }
   finish(){

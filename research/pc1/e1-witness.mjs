@@ -565,7 +565,18 @@ class ReversibleE1Transaction {
     this.#discard();
   }
   #discard(){if(!this.#marks.length)this.#journal.length=0;}
-  #ordered(ids){return [...ids].sort((a,b)=>this.#order.get(a)-this.#order.get(b));}
+  #ordered(ids,canonical=true){
+    const mark=canonical?this.#marks.findLast(m=>m.canonicalOrder):undefined;
+    return [...ids].sort((a,b)=>{
+      const ra=this.#order.get(a),rb=this.#order.get(b);
+      if(mark){
+        const oldA=ra<mark.next,oldB=rb<mark.next;
+        if(oldA!==oldB)return oldA?-1:1;
+        if(oldA)return a.localeCompare(b)||ra-rb;
+      }
+      return ra-rb;
+    });
+  }
   #occurrences(slot){
     const out=[];
     for(const id of this.#ordered(this.#reverse.get(slot)??[]))
@@ -633,10 +644,18 @@ class ReversibleE1Transaction {
   }
   apply(action){return this.#boundary([action],true);}
   applyBatch(actions){return this.#boundary(actions,false);}
-  savepoint(){
-    this.#open();const token=Object.freeze({}),mo=this.#mo.savepoint();
-    this.#marks.push({token,mo,offset:this.#journal.length,next:this.#next});return token;
+  savepoint({retainBaseline=false,canonicalOrder=false}={}){
+    this.#open();const token=Object.freeze({}),mo=this.#mo.savepoint({retainBaseline,canonicalOrder});
+    this.#marks.push({token,mo,offset:this.#journal.length,next:this.#next,retainBaseline,canonicalOrder});return token;
   }
+  #baselineMark(token){
+    this.#open();const m=this.#marks.find(mark=>mark.token===token);
+    if(!m?.retainBaseline)throw new Error("E1_BASELINE_REQUIRED");
+    return m.mo;
+  }
+  readAt(token,ep){return this.#mo.readAt(this.#baselineMark(token),ep);}
+  hasUsedAt(token,ep){return this.#mo.hasUsedAt(this.#baselineMark(token),ep);}
+  readRootsAt(token){return this.#mo.readRootsAt(this.#baselineMark(token));}
   #top(token){
     this.#open();const m=this.#marks.at(-1);
     if(!m||m.token!==token)throw new Error("E1_SAVEPOINT_ORDER");
@@ -676,7 +695,7 @@ class ReversibleE1Transaction {
   incoming(ep){this.#open();return this.#mo.incoming(ep);}
   projectPlainJSON(root){this.#open();return projectPlainJSONTransaction(this.#mo,root);}
   #snapshot(mo){
-    const frames=new Map(this.#ordered(this.#frames.keys()).map(id=>[id,frameClone(this.#frames.get(id))]));
+    const frames=new Map(this.#ordered(this.#frames.keys(),false).map(id=>[id,frameClone(this.#frames.get(id))]));
     const state={mo,frames,usedFrames:new Set(this.#used)};
     validateE1State(state);this.#counts.fullE1Validations++;this.#counts.snapshots++;return state;
   }
