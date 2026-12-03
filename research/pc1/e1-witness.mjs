@@ -700,6 +700,8 @@ class ReversibleE1Transaction {
   atCoordinate(owner,label){this.#open();return this.#mo.atCoordinate(owner,label);}
   outgoing(ep){this.#open();return this.#mo.outgoing(ep);}
   incoming(ep){this.#open();return this.#mo.incoming(ep);}
+  prepareJSONAdmission(){this.#open();this.#mo.prepareJSONAdmission();}
+  readJSONAdmission(root){this.#open();return this.#mo.readJSONAdmission(root);}
   projectPlainJSON(root){this.#open();return projectPlainJSONTransaction(this.#mo,root);}
   #snapshot(mo){
     const frames=new Map(this.#ordered(this.#frames.keys(),false).map(id=>[id,frameClone(this.#frames.get(id))]));

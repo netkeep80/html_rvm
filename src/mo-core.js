@@ -512,6 +512,11 @@ const emptyDelta = () => ({born:{N:[],P:[]},dead:{N:[],P:[]}});
 class ReversibleMOTransaction {
   #state; #draft; #order; #next; #owners=new Map(); #targets=new Map(); #coordinates=new Map();
   #journal=[]; #marks=[]; #closed=false;
+  // Optional derived, positive-only JSON admission proof. Never serialized.
+  #jsonCertificates=null;
+  #jsonCounts={seedNodes:0,seedEdges:0,seedHits:0,checks:0,hits:0,misses:0,
+    nodes:0,edges:0,childHits:0,invalidated:0,reverseEdges:0,leafChecks:0,
+    leafEdges:0,leafBirths:0,safeRebinds:0};
   #counts={attempted:0,ok:0,rejected:0,refused:0,undoneRecords:0,savepoints:0,fullClones:1,snapshots:0,fullValidations:1,pointReads:0,usedReads:0,rootReads:0,coordinateReads:0,incidenceReads:0,relationRecordsRead:0,baselineReads:0,baselineUsedReads:0,baselineRootReads:0,baselinePreimages:0};
   constructor(state) {
     validateMOState(state);
@@ -547,13 +552,120 @@ class ReversibleMOTransaction {
     if(r.bound)entry(this.#targets,endpointKey(r.target));
     entry(this.#coordinates,this.#coordinateKey(r.owner,r.label));
   }
+  #structural(r){
+    return r!==undefined&&r.owner.sort==="N"&&(r.label.kind==="key"||r.label.kind==="index");
+  }
+  #invalidateJSON(id){
+    const pending=[id];
+    while(pending.length){
+      const current=pending.pop();
+      if(!this.#jsonCertificates.delete(current))continue;
+      this.#jsonCounts.invalidated++;
+      for(const p of this.#targets.get(endpointKey(N(current)))??[]){
+        this.#jsonCounts.reverseEdges++;
+        const r=this.#state.relations.get(p);
+        if(this.#structural(r))pending.push(r.owner.id);
+      }
+    }
+  }
+  #maintainJSON(sort,id,old,value){
+    if(!this.#jsonCertificates)return;
+    if(sort==="N"){
+      this.#invalidateJSON(id);
+      return;
+    }
+    const a=this.#structural(old),b=this.#structural(value);
+    if(!a&&!b)return;
+    // A valid container retaining its coordinate and replacing a child
+    // by a proven leaf cannot gain a cycle, a shape defect or height.
+    if(a&&b&&sameEndpoint(old.owner,value.owner)&&sameLabel(old.label,value.label)&&
+       old.bound&&old.target.sort==="N"&&value.bound&&value.target.sort==="N"&&
+       value.target.id!==value.owner.id&&this.#jsonCertificates.has(value.owner.id)&&
+       this.#jsonCertificates.get(value.target.id)?.height===1){
+      this.#jsonCounts.safeRebinds++;
+      return;
+    }
+    if(a)this.#invalidateJSON(old.owner.id);
+    if(b)this.#invalidateJSON(value.owner.id);
+  }
+  #seedLeaf(id,value){
+    if(!this.#jsonCertificates||!value||!JSON_NODE_KINDS.has(value.kind))return;
+    this.#jsonCounts.leafChecks++;
+    for(const p of this.#owners.get(endpointKey(N(id)))??[]){
+      this.#jsonCounts.leafEdges++;
+      if(this.#structural(this.#state.relations.get(p)))return;
+    }
+    this.#jsonCertificates.set(id,{kind:value.kind,length:value.kind==="array"?0:null,height:1});
+    this.#jsonCounts.leafBirths++;
+  }
+  #certifyJSON(id,active,failed,depth,seed){
+    // Refusal is not a diagnostic. In particular this bound does not
+    // restrict the domain of the ordinary JSON visitor.
+    if(active.has(id)||failed.has(id)||depth>=128)return null;
+    const cached=this.#jsonCertificates.get(id);
+    if(cached){
+      this.#jsonCounts[seed?"seedHits":"childHits"]++;
+      return cached;
+    }
+    this.#jsonCounts[seed?"seedNodes":"nodes"]++;
+    const node=this.#state.nodes.get(id);
+    if(!node||!JSON_NODE_KINDS.has(node.kind)){failed.add(id);return null;}
+    const fail=()=>{failed.add(id);return null;};
+    const array=node.kind==="array",object=node.kind==="object";
+    const seen=new Set();let height=1,maxIndex=-1;
+    active.add(id);
+    try{
+      for(const p of this.#owners.get(endpointKey(N(id)))??[]){
+        this.#jsonCounts[seed?"seedEdges":"edges"]++;
+        const r=this.#state.relations.get(p);
+        if(!this.#structural(r))continue;
+        if(!array&&!object)return fail();
+        if(r.label.kind!==(array?"index":"key")||!r.bound||r.target.sort!=="N"||seen.has(r.label.value))return fail();
+        seen.add(r.label.value);
+        if(array)maxIndex=Math.max(maxIndex,r.label.value);
+        const child=this.#certifyJSON(r.target.id,active,failed,depth+1,seed);
+        if(!child)return fail();
+        height=Math.max(height,1+child.height);
+        if(height>128)return fail();
+      }
+      if(array&&maxIndex!==seen.size-1)return fail();
+      const proof={kind:node.kind,length:array?seen.size:null,height};
+      this.#jsonCertificates.set(id,proof);
+      return proof;
+    }finally{active.delete(id);}
+  }
+  prepareJSONAdmission(){
+    this.#open();
+    if(this.#jsonCertificates)throw new Error("JSON_ADMISSION_ALREADY_PREPARED");
+    this.#jsonCertificates=new Map();
+    const failed=new Set(),active=new Set();
+    for(const id of this.#state.nodes.keys())this.#certifyJSON(id,active,failed,0,true);
+  }
+  readJSONAdmission(endpoint){
+    this.#open();
+    const ep=normalizeEndpoint(endpoint);
+    this.#jsonCounts.checks++;
+    if(!this.#jsonCertificates||ep.sort!=="N"){
+      this.#jsonCounts.misses++;
+      return null;
+    }
+    let proof=this.#jsonCertificates.get(ep.id);
+    if(proof)this.#jsonCounts.hits++;
+    else{
+      this.#jsonCounts.misses++;
+      proof=this.#certifyJSON(ep.id,new Set(),new Set(),0,false);
+    }
+    return proof?{...proof}:null;
+  }
   #rawWrite(sort,id,value,rank){
     const map=this.#map(sort),old=map.get(id);
+    this.#maintainJSON(sort,id,old,value);
     if(sort==="P"&&old!==undefined)this.#index(id,old,false);
     if(value===undefined){map.delete(id);this.#order[sort].delete(id);}
     else{
       map.set(id,value);this.#order[sort].set(id,rank);
       if(sort==="P")this.#index(id,value,true);
+      else this.#seedLeaf(id,value);
     }
   }
   #write(sort,id,value){
@@ -763,12 +875,13 @@ class ReversibleMOTransaction {
     }
     return {...this.#counts,journalRecords:this.#journal.length,openSavepoints:this.#marks.length,
       retainedRecordPreimages,retainedUsedPreimages,retainedRootPreimages,
-      N:this.#state.nodes.size,P:this.#state.relations.size,ownerBuckets:this.#owners.size,targetBuckets:this.#targets.size,coordinateBuckets:this.#coordinates.size};
+      N:this.#state.nodes.size,P:this.#state.relations.size,ownerBuckets:this.#owners.size,targetBuckets:this.#targets.size,coordinateBuckets:this.#coordinates.size,
+      jsonAdmission:{...this.#jsonCounts,certificates:this.#jsonCertificates?.size??0}};
   }
   finish(){
     this.#open();if(this.#marks.length)throw new Error("MO_SAVEPOINT_ORDER");
     const result=this.snapshot();this.#closed=true;this.#state=null;this.#draft=null;
-    this.#owners.clear();this.#targets.clear();this.#coordinates.clear();this.#order=null;
+    this.#owners.clear();this.#targets.clear();this.#coordinates.clear();this.#order=null;this.#jsonCertificates?.clear();
     return result;
   }
 }
