@@ -4,7 +4,23 @@ import { readFileSync } from "node:fs";
 import { executeMO, Role, P } from "../src/mo-core.js";
 import { projectPlainJSON } from "../src/mo-json.js";
 import { createFrame, validateE1State } from "../research/pc1/e1-witness.mjs";
-import { createPC3S3Session, executePC3S3, executePC3S4, snapshotPC2A1Session } from "../research/pc2/a1-contextual-json.mjs";
+import { createPC3S3Session, executePC3S3, executePC3S4 as executeDefaultS4, snapshotPC2A1Session } from "../research/pc2/a1-contextual-json.mjs";
+
+import { compareIndexedS4, pinnedReference } from "../research/pc3-s5b2b/compare.mjs";
+
+let exactComparisons=0;
+const executePC3S4=(session,options)=>{
+  if(!pinnedReference)return executeDefaultS4(session,options);
+  const result=compareIndexedS4(session,options);
+  exactComparisons++;
+  return result;
+};
+test.after(()=>{
+  if(pinnedReference){
+    assert.equal(exactComparisons,53);
+    console.log("S5B2b.2 original S4 exact comparisons",exactComparisons);
+  }
+});
 
 const ref = address => ({$ref:address});
 const copy = address => ({$obj:ref(address),$rel:"="});
