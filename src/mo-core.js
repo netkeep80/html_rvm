@@ -510,9 +510,9 @@ function admittedTransactionAction(a) {
 }
 const emptyDelta = () => ({born:{N:[],P:[]},dead:{N:[],P:[]}});
 class ReversibleMOTransaction {
-  #state; #draft; #order; #next; #owners=new Map(); #targets=new Map();
+  #state; #draft; #order; #next; #owners=new Map(); #targets=new Map(); #coordinates=new Map();
   #journal=[]; #marks=[]; #closed=false;
-  #counts={attempted:0,ok:0,rejected:0,refused:0,undoneRecords:0,savepoints:0,fullClones:1,snapshots:0};
+  #counts={attempted:0,ok:0,rejected:0,refused:0,undoneRecords:0,savepoints:0,fullClones:1,snapshots:0,fullValidations:1,pointReads:0,usedReads:0,rootReads:0,coordinateReads:0,incidenceReads:0,relationRecordsRead:0};
   constructor(state) {
     validateMOState(state);
     this.#state=cloneMOState(state);
@@ -530,9 +530,11 @@ class ReversibleMOTransaction {
   }
   #open(){if(this.#closed)throw new Error("MO_TRANSACTION_CLOSED");}
   #map(sort){return sort==="N"?this.#state.nodes:this.#state.relations;}
+  #coordinateKey(owner,label){
+    return JSON.stringify([owner.sort,owner.id,label.kind,label.value]);
+  }
   #index(id,r,add){
-    const entry=(index,ep)=>{
-      const key=endpointKey(ep);
+    const entry=(index,key)=>{
       if(add){
         if(!index.has(key))index.set(key,new Set());
         index.get(key).add(id);
@@ -541,8 +543,9 @@ class ReversibleMOTransaction {
         if(!ids.size)index.delete(key);
       }
     };
-    entry(this.#owners,r.owner);
-    if(r.bound)entry(this.#targets,r.target);
+    entry(this.#owners,endpointKey(r.owner));
+    if(r.bound)entry(this.#targets,endpointKey(r.target));
+    entry(this.#coordinates,this.#coordinateKey(r.owner,r.label));
   }
   #rawWrite(sort,id,value,rank){
     const map=this.#map(sort),old=map.get(id);
@@ -669,35 +672,59 @@ class ReversibleMOTransaction {
       return {admission:"ADMITTED",outcome:{status:"OK",diagnostic:null},attempted:actions.length,committed:actions.length,rejectedAt:null,refusedAt:null,steps};
     }catch(error){this.rollback(token);throw error;}
   }
-  #query(index,endpoint){
-    this.#open();
-    const ids=[...(index.get(endpointKey(normalizeEndpoint(endpoint)))??[])];
+  #query(index,key){
+    const ids=[...(index.get(key)??[])];
     ids.sort((a,b)=>this.#order.P.get(a)-this.#order.P.get(b));
+    this.#counts.relationRecordsRead+=ids.length;
     return ids.map(id=>[id,cloneJSON(this.#state.relations.get(id))]);
   }
-  outgoing(endpoint){return this.#query(this.#owners,endpoint);}
-  incoming(endpoint){return this.#query(this.#targets,endpoint);}
+  #point(sort,id){
+    this.#open();requireId(id);this.#counts.pointReads++;
+    const value=this.#map(sort).get(id);
+    return value===undefined?undefined:cloneJSON(value);
+  }
+  readNode(id){return this.#point("N",id);}
+  readRelation(id){return this.#point("P",id);}
+  hasUsed(endpoint){
+    this.#open();const ep=normalizeEndpoint(endpoint);this.#counts.usedReads++;
+    return this.#state.used[ep.sort].has(ep.id);
+  }
+  readRoots(){this.#open();this.#counts.rootReads++;return cloneJSON(this.#state.roots);}
+  atCoordinate(owner,label){
+    this.#open();const key=this.#coordinateKey(normalizeEndpoint(owner),normalizeLabel(label));
+    this.#counts.coordinateReads++;return this.#query(this.#coordinates,key);
+  }
+  outgoing(endpoint){
+    this.#open();this.#counts.incidenceReads++;
+    return this.#query(this.#owners,endpointKey(normalizeEndpoint(endpoint)));
+  }
+  incoming(endpoint){
+    this.#open();this.#counts.incidenceReads++;
+    return this.#query(this.#targets,endpointKey(normalizeEndpoint(endpoint)));
+  }
+  static is(value){return value!==null&&typeof value==="object"&&#state in value;}
   snapshot(){
     this.#open();
     const ordered=sort=>new Map([...this.#map(sort)].sort(([a],[b])=>this.#order[sort].get(a)-this.#order[sort].get(b)));
     const copy=cloneMOState({...this.#state,nodes:ordered("N"),relations:ordered("P")});
-    validateMOState(copy);this.#counts.snapshots++;
+    validateMOState(copy);this.#counts.snapshots++;this.#counts.fullValidations++;
     return copy;
   }
   accounting(){
     this.#open();return {...this.#counts,journalRecords:this.#journal.length,openSavepoints:this.#marks.length,
-      N:this.#state.nodes.size,P:this.#state.relations.size,ownerBuckets:this.#owners.size,targetBuckets:this.#targets.size};
+      N:this.#state.nodes.size,P:this.#state.relations.size,ownerBuckets:this.#owners.size,targetBuckets:this.#targets.size,coordinateBuckets:this.#coordinates.size};
   }
   finish(){
     this.#open();if(this.#marks.length)throw new Error("MO_SAVEPOINT_ORDER");
     const result=this.snapshot();this.#closed=true;this.#state=null;this.#draft=null;
-    this.#owners.clear();this.#targets.clear();this.#order=null;
+    this.#owners.clear();this.#targets.clear();this.#coordinates.clear();this.#order=null;
     return result;
   }
 }
 export function beginMOTransaction(state) {
   return new ReversibleMOTransaction(state);
 }
+export function isMOTransaction(value){return ReversibleMOTransaction.is(value);}
 
 function endpointJSON(endpoint) {
   return [endpoint.sort, endpoint.id];

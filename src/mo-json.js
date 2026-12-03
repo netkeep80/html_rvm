@@ -1,6 +1,6 @@
 import {
   JSON_NODE_KINDS, N, P, Key, Index, cloneJSON, reject, normalizeEndpoint, sameEndpoint,
-  normalizeNode, validateMOState, cloneMOState, createMOState, executeMO, executeMOAtomically, executeMOCreationBatch, identityPersistence, sameLabel, jsonEqual
+  normalizeNode, validateMOState, cloneMOState, createMOState, executeMO, executeMOAtomically, executeMOCreationBatch, identityPersistence, sameLabel, jsonEqual, isMOTransaction
 } from "./mo-core.js";
 
 function outgoingStructural(state, nodeId) {
@@ -23,23 +23,35 @@ export function projectPlainJSONIndexed(state, root = state.roots[0]) {
 }
 function projectPlainJSONImpl(state, root, indexed) {
   validateMOState(state);
-  if (!root) reject("JSON_ROOT_REQUIRED");
-  root = normalizeEndpoint(root);
-  if (root.sort !== "N" || !state.nodes.has(root.id)) reject("JSON_ROOT_NOT_NODE");
-  const active = new Set();
-  const byOwner = indexed ? new Map() : null;
-  if (byOwner) {
+  return projectWithAccess(root,id=>state.nodes.get(id),()=>{
+    if(!indexed)return id=>outgoingStructural(state,id);
+    const byOwner=new Map();
     for (const [id,r] of state.relations) {
       if (r.owner.sort!=="N" || (r.label.kind!=="key"&&r.label.kind!=="index")) continue;
       if (!byOwner.has(r.owner.id)) byOwner.set(r.owner.id,[]);
       byOwner.get(r.owner.id).push([id,r]);
     }
-  }
+    return id=>byOwner.get(id)??[];
+  });
+}
+// Only an invariant-preserving private transaction is admitted here.
+// No whole-state clone, validation or temporary global index is needed.
+export function projectPlainJSONTransaction(tx,root){
+  if(!isMOTransaction(tx))throw new Error("MO_TRANSACTION_REQUIRED");
+  if(root===undefined)root=tx.readRoots()[0];
+  return projectWithAccess(root,id=>tx.readNode(id),()=>id=>
+    tx.outgoing(N(id)).filter(([,r])=>r.label.kind==="key"||r.label.kind==="index"));
+}
+function projectWithAccess(root,readNode,prepareOutgoing){
+  if (!root) reject("JSON_ROOT_REQUIRED");
+  root = normalizeEndpoint(root);
+  if (root.sort !== "N" || !readNode(root.id)) reject("JSON_ROOT_NOT_NODE");
+  const active = new Set(),readOutgoing=prepareOutgoing();
   function visit(nodeId) {
     if (active.has(nodeId)) reject("JSON_CYCLE");
-    const node = state.nodes.get(nodeId);
+    const node = readNode(nodeId);
     if (!node || !JSON_NODE_KINDS.has(node.kind)) reject("JSON_UNSUPPORTED_NODE");
-    const outgoing = byOwner ? (byOwner.get(nodeId) ?? []) : outgoingStructural(state, nodeId);
+    const outgoing = readOutgoing(nodeId);
     if (node.kind === "null" || node.kind === "boolean" || node.kind === "number" || node.kind === "string") {
       if (outgoing.length) reject("JSON_SCALAR_HAS_MEMBERS");
       return cloneJSON(node.payload);
