@@ -4,6 +4,7 @@ import {
   N,
   P,
   cloneJSON,
+  jsonEqual,
   executeMO,
   executeMOAtomically,
   sameEndpoint
@@ -31,7 +32,12 @@ const EXEC_PROFILE_A1 = "A1";
 const EXEC_PROFILE_A2 = "A2_EXEC";
 const EXEC_PROFILE_PC3 = "PC3_S1";
 const EXEC_PROFILE_PC3_S2 = "PC3_S2";
-const isPC3 = profile => profile === EXEC_PROFILE_PC3 || profile === EXEC_PROFILE_PC3_S2;
+const EXEC_PROFILE_PC3_S3 = "PC3_S3";
+const isS2Family = profile => profile === EXEC_PROFILE_PC3_S2 || profile === EXEC_PROFILE_PC3_S3;
+const isPC3 = profile => profile === EXEC_PROFILE_PC3 || isS2Family(profile);
+const S3_PRIMITIVES = new Set(["*", "-", ":", "sqrt", "sum", "==", "!=", ">", "&&",
+  "float", "is_number", "is_not_null", "size", "erase", "union", "json/null",
+  "json/object", "sequence/integer", "string/join"]);
 const isA2Family = profile => profile === EXEC_PROFILE_A2 || isPC3(profile);
 const S2_CONDITIONALS = new Set(["then", "else", "if_rel_then_obj_else_sub"]);
 const MATERIALIZATION_LIMIT = 4096;
@@ -68,7 +74,8 @@ function cloneSession(session) {
     registry: new Map(mapJSON(session.registry)),
     namespace: new Map([...session.namespace.entries()]),
     allocator: { ...session.allocator },
-    host: { ...session.host }
+    host: { ...session.host },
+    ...(session.numericTags ? {numericTags:new Map(session.numericTags), registryTags:new Map(mapJSON(session.registryTags))} : {})
   };
 }
 
@@ -79,7 +86,8 @@ function committedSession(tx) {
     registry: new Map(mapJSON(tx.registry)),
     namespace: new Map([...tx.namespace.entries()]),
     allocator: { ...tx.allocator },
-    host: { ...tx.host }
+    host: { ...tx.host },
+    ...(tx.numericTags ? {numericTags:new Map(tx.numericTags), registryTags:new Map(mapJSON(tx.registryTags))} : {})
   };
 }
 
@@ -160,7 +168,7 @@ function readRelation(tx, slot) {
 // Rebinding any such P may change the projected value. Shared N descendants
 // are visited once for the footprint (the projector retains its own semantics).
 function projectValue(tx, endpoint) {
-  if (tx.profile === EXEC_PROFILE_PC3_S2 && tx.capability?.forbiddenReadN.has(endpoint.id))
+  if (isS2Family(tx.profile) && tx.capability?.forbiddenReadN.has(endpoint.id))
     reject("ITERATOR_UNPROVEN_EFFECT");
   const value = projectPlainJSON(tx.state.mo, endpoint);
   const outgoing = new Map();
@@ -178,7 +186,7 @@ function projectValue(tx, endpoint) {
     if (seen.has(node)) continue;
     seen.add(node);
     for (const [id, relation] of outgoing.get(node) ?? []) {
-      if (tx.profile === EXEC_PROFILE_PC3_S2) guardCapabilityRead(tx, P(id), relation);
+      if (isS2Family(tx.profile)) guardCapabilityRead(tx, P(id), relation);
       observeReads(tx, [id]);
       // A successful projection already established bound N targets.
       pending.push(relation.target.id);
@@ -296,38 +304,44 @@ function applyOneMO(tx, action, kind) {
   return result;
 }
 
-function planJSONSubtree(tx, input) {
+function planJSONSubtree(tx, input, tags) {
   const value = cloneJSON(input);
-  const actions = [];
-  function build(current) {
+  const actions = [], numeric = [];
+  function build(current, path = []) {
     const id = freshNode(tx);
     actions.push(nodeAction(id, current));
+    if (tx.numericTags && typeof current === "number") {
+      const tag = tags ? tags.get(JSON.stringify(path)) : defaultNumericTag(current);
+      checkNumericTag(current, tag);
+      numeric.push([id,tag]);
+    }
     if (Array.isArray(current)) {
       current.forEach((child, index) => {
-        const childId = build(child);
+        const childId = build(child,[...path,index]);
         actions.push({ op: "createRelation", id: freshRelation(tx), owner: N(id), label: Index(index), target: N(childId) });
       });
     } else if (current && typeof current === "object") {
       for (const [key, child] of sortedObjectEntries(current)) {
-        const childId = build(child);
+        const childId = build(child,[...path,key]);
         actions.push({ op: "createRelation", id: freshRelation(tx), owner: N(id), label: Key(key), target: N(childId) });
       }
     }
     return id;
   }
   const rootId = build(value);
-  return { actions, root: N(rootId) };
+  return { actions, root: N(rootId), numeric };
 }
 
-function appendJSON(tx, value, label = "append-json") {
-  const plan = planJSONSubtree(tx, value);
+function appendJSON(tx, value, label = "append-json", tags) {
+  const plan = planJSONSubtree(tx, value, tags);
   applyAtomicMO(tx, plan.actions, label);
+  if (tx.numericTags) for (const [id,tag] of plan.numeric) tx.numericTags.set(id,tag);
   return plan.root;
 }
 
 function createRuntimeSlot(tx, initial, kind = "runtime-slot") {
   // Kernel-only scratch allocation; never grants access to the source root.
-  if (tx.capability && !(tx.profile === EXEC_PROFILE_PC3_S2 && kind === "where-bool-slot"))
+  if (tx.capability && !(isS2Family(tx.profile) && kind === "where-bool-slot"))
     reject("ITERATOR_UNPROVEN_EFFECT");
   const id = freshRelation(tx);
   const created = createDuplet(tx.state, { id, begin: canonicalSourceRootFromState(tx.state), end: initial });
@@ -365,7 +379,7 @@ function objectMembers(tx, slot) {
   if (!node || node.kind !== "object") reject("ENTITY_OBJECT_REQUIRED");
   const members = new Map();
   for (const [id, member] of structuralRelations(state, relation.target)) {
-    if (tx.profile === EXEC_PROFILE_PC3_S2) guardCapabilityRead(tx, P(id), member);
+    if (isS2Family(tx.profile)) guardCapabilityRead(tx, P(id), member);
     if (member.label.kind !== "key") reject("ENTITY_OBJECT_KEY_REQUIRED");
     if (members.has(member.label.value)) reject("DUPLICATE_SOURCE_KEY");
     members.set(member.label.value, P(id));
@@ -475,7 +489,7 @@ function stageLoadNamespace(tx, name) {
     record(tx, { op: "host.load", name, status: "REJECT", diagnostic: "GLOBAL_NOT_FOUND" });
     reject("GLOBAL_NOT_FOUND");
   }
-  const endpoint = appendJSON(tx, tx.registry.get(name), `host-load:${name}:embed`);
+  const endpoint = appendJSON(tx, tx.registry.get(name), `host-load:${name}:embed`, tx.numericTags ? new Map(tx.registryTags.get(name)) : undefined);
   const id = freshRelation(tx);
   const created = createDuplet(tx.state, { id, begin: canonicalSourceRootFromState(tx.state), end: endpoint });
   record(tx, { op: "host.load", name, slot: id, status: created.outcome.status, diagnostic: created.outcome.diagnostic });
@@ -728,7 +742,7 @@ function exactReference(tx, slot) {
   if (refEntries.length === 0) return null;
   if (structural.length !== 1 || refEntries.length !== 1) reject("MALFORMED_REFERENCE");
   const [refId, refRelation] = refEntries[0];
-  if (tx.profile === EXEC_PROFILE_PC3_S2) guardCapabilityRead(tx, P(refId), refRelation);
+  if (isS2Family(tx.profile)) guardCapabilityRead(tx, P(refId), refRelation);
   observeReads(tx, [refId]);
   if (!refRelation.bound || refRelation.target.sort !== "N") reject("MALFORMED_REFERENCE");
   const value = projectValue(tx, refRelation.target);
@@ -754,9 +768,9 @@ function prepareController(tx, callerFrame, controllerSlot) {
   return { kind: "ref", slot: resolved.slot, reads: resolved.readSlots };
 }
 
-function writeScalarToR(tx, frameId, value) {
+function writeScalarToR(tx, frameId, value, tags) {
   if (value === null) return;
-  const endpoint = appendJSON(tx, value, "scalar-copy");
+  const endpoint = appendJSON(tx, value, "scalar-copy", tags);
   const slot = frameRoleSlot(tx.state, frameId, "R");
   guardedRebind(tx, slot, endpoint, "scalar-write");
   record(tx, { op: "scalar", frame: frameId, R: slot.id, value });
@@ -791,7 +805,7 @@ function copySlots(tx, O, S, frameId = null) {
     if (error?.diagnostic) reject("COPY_NONPROJECTABLE");
     throw error;
   }
-  const endpoint = appendJSON(tx, value, "copy-embed");
+  const endpoint = appendJSON(tx, value, "copy-embed", tx.numericTags ? captureNumericTags(tx,source.target) : undefined);
   guardedRebind(tx, S, endpoint, "copy-rebind");
   record(tx, { op: "copy", frame: frameId, O: O.id, S: S.id, status: "OK" });
 }
@@ -836,6 +850,7 @@ function primitiveAddEntity(tx, frameId) {
   } while (tx.registry.has(name) || tx.namespace.has(name));
 
   tx.registry.set(name, cloneJSON(value));
+  if (tx.numericTags) tx.registryTags.set(name,[...captureNumericTags(tx,source.target)]);
   record(tx, { op: "host.add", name, frame: frameId, status: "STAGED" });
   const endpoint = appendJSON(tx, name, "add-entity-id");
   guardedRebind(tx, S, endpoint, "add-entity-result");
@@ -900,7 +915,7 @@ function collectStructuralClosure(tx, rootSlot) {
     Nset.add(endpoint.id);
     for (const [id, relation] of structuralRelations(tx.state, endpoint)) {
       if (!relation.bound || relation.target.sort !== "N") reject("ITERATOR_NONPROJECTABLE");
-      if (tx.profile === EXEC_PROFILE_PC3_S2) guardCapabilityRead(tx, P(id), relation);
+      if (isS2Family(tx.profile)) guardCapabilityRead(tx, P(id), relation);
       Pset.add(id);
       observeReads(tx, [id]);
       stack.push(endpointCopy(relation.target));
@@ -925,7 +940,7 @@ function compoundIntersection(tx, a, b) {
 
 function iteratorPreflight(tx, frameId, kind) {
   const outer = tx.capability;
-  if (outer && tx.profile !== EXEC_PROFILE_PC3_S2) reject("ITERATOR_UNPROVEN_EFFECT");
+  if (outer && !isS2Family(tx.profile)) reject("ITERATOR_UNPROVEN_EFFECT");
   const frame = frameRecord(tx.state, frameId);
   if (frame.parent === null) reject("ITERATOR_PARENT_REQUIRED");
   const E = P(frame.roles.E);
@@ -977,7 +992,7 @@ function iteratorPreflight(tx, frameId, kind) {
     if (outputNode?.kind === "array") arrayMembers(tx.state, outputRelation.target);
   } else {
     if (outputNode?.kind !== "null" && outputNode?.kind !== "array" &&
-        !(outer && tx.profile === EXEC_PROFILE_PC3_S2 && outputNode?.kind === "boolean"))
+        !(outer && isS2Family(tx.profile) && outputNode?.kind === "boolean"))
       reject("ITERATOR_OUTPUT_INVALID");
     if (outputNode?.kind === "array" && arrayMembers(tx.state, outputRelation.target).length !== 0) {
       reject("ITERATOR_OUTPUT_NOT_EMPTY");
@@ -1027,7 +1042,7 @@ function withIteratorCapability(tx, capability, fn) {
 }
 
 function itemCapability(tx, resultP, outputP, outputN, previousP, previousN, itemIndex) {
-  const s2 = tx.profile === EXEC_PROFILE_PC3_S2;
+  const s2 = isS2Family(tx.profile);
   const outer = s2 ? tx.capability : null;
   const initial = s2 ? readRelation(tx, resultP).target : null;
   return {
@@ -1042,7 +1057,7 @@ function itemCapability(tx, resultP, outputP, outputN, previousP, previousN, ite
 
 // Only published structural identities escape an inner item capability.
 function rememberIteratorOutput(tx, slot, previousP, previousN, child = null) {
-  if (tx.profile !== EXEC_PROFILE_PC3_S2) {
+  if (!isS2Family(tx.profile)) {
     const relation = readRelation(tx, slot);
     previousP.push(slot.id);
     if (relation.target.sort === "N") previousN.push(relation.target.id);
@@ -1079,7 +1094,7 @@ function primitiveWhere(tx, frameId) {
     }, prep.frame.parent, "where-item");
     record(tx, { op: "iterator-item", kind: "where", index: i, frame: itemFrame, O: itemP.id, R: boolP.id, S: boolP.id });
     const cap = itemCapability(tx, boolP, prep.R, prep.outputArray, previousP, previousN, i);
-    if (tx.profile === EXEC_PROFILE_PC3_S2 && tx.capability)
+    if (isS2Family(tx.profile) && tx.capability)
       tx.capability.ownedN.delete(boolEndpoint.id);
     withIteratorCapability(tx, cap, () => executeSlot(tx, itemFrame, prep.S));
 
@@ -1138,6 +1153,235 @@ function primitiveForeach(tx, frameId) {
   });
 }
 
+
+function defaultNumericTag(value) {
+  if (!Number.isFinite(value)) reject("NUMERIC_RANGE");
+  if (Object.is(value,-0)) return "float:-0";
+  if (Number.isInteger(value)) {
+    if (!Number.isSafeInteger(value)) reject("NUMERIC_RANGE");
+    return value<0 ? "signed":"unsigned";
+  }
+  return "float";
+}
+function checkNumericTag(value, tag) {
+  if (!Number.isFinite(value)) reject("NUMERIC_RANGE");
+  if (tag==="float" || (tag==="float:-0" && value===0)) return;
+  if ((tag==="signed" || tag==="unsigned") && Number.isSafeInteger(value) &&
+      (tag!=="unsigned" || value>=0)) return;
+  reject("NUMERIC_METADATA_REQUIRED");
+}
+function rawNumericInput(text) {
+  const marker=Symbol("numeric-token");
+  const parsed=JSON.parse(text,(_key,value,context)=>{
+    if (typeof value!=="number") return value;
+    if (!context?.source) reject("NUMERIC_RAW_CONTEXT_REQUIRED");
+    const token=context.source;
+    const tag=/[.eE]/.test(token) ? (Object.is(value,-0)?"float:-0":"float")
+      : token.startsWith("-") ? "signed":"unsigned";
+    if (tag!=="float" && tag!=="float:-0" && !Number.isSafeInteger(value)) reject("NUMERIC_RANGE");
+    checkNumericTag(value,tag);
+    return {[marker]:true,value,tag};
+  });
+  const tags=new Map();
+  function unwrap(v,path=[]) {
+    if(v && typeof v==="object" && v[marker]) {
+      tags.set(JSON.stringify(path),v.tag);return v.value;
+    }
+    if(Array.isArray(v)) return v.map((c,i)=>unwrap(c,[...path,i]));
+    if(v && typeof v==="object") return Object.fromEntries(Object.entries(v).map(([k,c])=>[k,unwrap(c,[...path,k])]));
+    return v;
+  }
+  return {value:unwrap(parsed),tags};
+}
+function parsedNumericInput(value) {
+  const tags=new Map();
+  function visit(v,path=[]) {
+    if(typeof v==="number")tags.set(JSON.stringify(path),defaultNumericTag(v));
+    else if(Array.isArray(v))v.forEach((c,i)=>visit(c,[...path,i]));
+    else if(v && typeof v==="object")for(const [k,c] of Object.entries(v))visit(c,[...path,k]);
+  }
+  visit(value);return {value,tags};
+}
+function walkNumeric(state,root,visit,path=[]) {
+  const node=state.mo.nodes.get(root.id);
+  if(root.sort!=="N" || !node) reject("NUMERIC_METADATA_REQUIRED");
+  if(node.kind==="number")visit(root.id,node.payload,path);
+  if(node.kind==="array" || node.kind==="object")
+    for(const [,r] of structuralRelations(state,root))walkNumeric(state,r.target,visit,[...path,r.label.value]);
+}
+function captureNumericTags(tx, root) {
+  const tags=new Map();
+  walkNumeric(tx.state,root,(id,value,path)=>{
+    const tag=tx.numericTags.get(id);checkNumericTag(value,tag);tags.set(JSON.stringify(path),tag);
+  });
+  return tags;
+}
+function numericTag(tx, endpoint) {
+  const node=tx.state.mo.nodes.get(endpoint.id);
+  if(node?.kind!=="number")return null;
+  const tag=tx.numericTags.get(endpoint.id);checkNumericTag(node.payload,tag);return tag;
+}
+function numericValue(value,tag){return tag==="float:-0"?-0:value;}
+function floatTag(value){return Object.is(value,-0)?"float:-0":"float";}
+function checkedInteger(n,tag) {
+  if(tag==="unsigned")n=BigInt.asUintN(64,n);
+  if(n>BigInt(Number.MAX_SAFE_INTEGER)||n<BigInt(Number.MIN_SAFE_INTEGER))reject("NUMERIC_RANGE");
+  return Number(n);
+}
+function finiteFloat(value) {
+  if(!Number.isFinite(value))reject("NUMERIC_RANGE");return value;
+}
+function legacyFixed(value,tag) {
+  value=numericValue(value,tag);
+  const neg=value<0 || Object.is(value,-0);
+  const bits=new DataView(new ArrayBuffer(8));bits.setFloat64(0,Math.abs(value),false);
+  const b=bits.getBigUint64(0,false), e=Number((b>>52n)&2047n), frac=b&((1n<<52n)-1n);
+  const significand=e===0?frac:frac+(1n<<52n);
+  const power=(e===0?-1022:e-1023)-52;
+  let scaled=significand*1000000n;
+  if(power>=0) scaled <<= BigInt(power);
+  else {
+    const d=1n<<BigInt(-power), q=scaled/d, rem=scaled%d;
+    scaled=q+(2n*rem>d || (2n*rem===d && q%2n===1n)?1n:0n);
+  }
+  const digits=scaled.toString().padStart(7,"0");
+  return (neg?"-":"")+digits.slice(0,-6)+"."+digits.slice(-6);
+}
+function utf8Size(value) {
+  let n=0;
+  for(const ch of value){const c=ch.codePointAt(0);n+=c<128?1:c<2048?2:c<65536?3:4;}
+  return n;
+}
+function legacySize(value) {
+  return value===null?0:Array.isArray(value)?value.length:typeof value==="object"?Object.keys(value).length:1;
+}
+function primitiveS3(tx,frameId,name) {
+  const O=frameRoleSlot(tx.state,frameId,"O"),R=frameRoleSlot(tx.state,frameId,"R"),S=frameRoleSlot(tx.state,frameId,"S");
+  const read=slot=>{const endpoint=readRelation(tx,slot).target;return {endpoint,value:projectValue(tx,endpoint)};};
+  const write=(slot,value,tag,tagMap)=>guardedRebind(tx,slot,appendJSON(tx,value,"pc3-value",tagMap??(tag?new Map([["[]",tag]]):undefined)),"pc3-write");
+  if(name==="json/null"||name==="json/object")return write(R,name==="json/null"?null:{});
+  const o=read(O), a=o.value, at=numericTag(tx,o.endpoint);
+  const isFloat=t=>t?.startsWith("float");
+  if(name==="size")return write(S,legacySize(a),"unsigned");
+  if(name==="is_number")return write(S,typeof a==="number");
+  if(name==="is_not_null")return write(S,a!==null);
+  if(name==="sqrt"){
+    if(typeof a!=="number")return write(S,null);
+    if(a<0)reject("NUMERIC_DOMAIN");
+    const v=Math.sqrt(numericValue(a,at));return write(S,v,floatTag(v));
+  }
+  if(name==="float"){
+    let v;
+    if(typeof a==="string"){
+      if(!/^[\t\n\r ]*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?[\t\n\r ]*$/.test(a))reject("NUMERIC_TEXT");
+      v=Number(a);
+      // Conservative decimal-text underflow boundary; typed binary64 operands
+      // retain their full finite domain. A zero significand is exact zero.
+      if (/[1-9]/.test(a.split(/[eE]/)[0]) && Math.abs(v)<=2**-1022)
+        reject("NUMERIC_RANGE");
+    }else if(typeof a==="number")v=numericValue(a,at);
+    else if(typeof a==="boolean")v=Number(a);
+    else v=legacySize(a);
+    finiteFloat(v);return write(S,v,floatTag(v));
+  }
+  if(name==="sum"){
+    if(!Array.isArray(a))reject("ARRAY_REQUIRED");
+    let i=0n,d=0;
+    for(const p of arrayMembers(tx.state,o.endpoint)){
+      const x=read(p),t=numericTag(tx,x.endpoint);
+      if(!t)continue;
+      if(isFloat(t))d=finiteFloat(d+numericValue(x.value,t));
+      else {i+=BigInt(x.value);checkedInteger(i,"signed");}
+    }
+    if(d===0)return write(S,checkedInteger(i,"signed"),"signed");
+    const v=finiteFloat(d+Number(i));return write(S,v,floatTag(v));
+  }
+  if(name==="sequence/integer"){
+    if(!a||typeof a!=="object"||Array.isArray(a))reject("SEQUENCE_DOMAIN");
+    const {from,to,step=1}=a;
+    if(![from,to,step].every(Number.isSafeInteger)||step<=0)reject("SEQUENCE_DOMAIN");
+    const values=[],tags=new Map(),count=from>to?0n:(BigInt(to)-BigInt(from))/BigInt(step)+1n;
+    if(count>BigInt(MATERIALIZATION_LIMIT))reject("MATERIALIZATION_LIMIT");
+    for(let i=0n;i<count;i++){values.push(Number(BigInt(from)+i*BigInt(step)));tags.set(JSON.stringify([Number(i)]),"signed");}
+    return write(S,values,null,tags);
+  }
+  const subject=read(S),b=subject.value,bt=numericTag(tx,subject.endpoint);
+  if(name==="=="||name==="!="){const same=jsonEqual(a,b);return write(R,name==="=="?same:!same);}
+  if(name==="&&"){if(typeof a!=="boolean"||typeof b!=="boolean")reject("BOOLEAN_REQUIRED");return write(R,a&&b);}
+  if(name===">"){
+    const kind=v=>v===null?"null":Array.isArray(v)?"array":typeof v;
+    if(kind(a)!==kind(b)||(at&&bt&&(isFloat(at)?"float":at)!==(isFloat(bt)?"float":bt)))return;
+    const answer=typeof a==="string"?utf8Size(b)>utf8Size(a):typeof a==="object"?a!==null&&legacySize(b)>legacySize(a):b>a;
+    return write(R,answer);
+  }
+  if(name==="*"||name==="-"||name===":"){
+    if(!at||!bt)return write(R,null);
+    if(name===":"&&a===0)reject("NUMERIC_ZERO_DIVISOR");
+    if(isFloat(at)||isFloat(bt)){
+      const x=numericValue(b,bt),y=numericValue(a,at),v=finiteFloat(name==="*"?x*y:name==="-"?x-y:x/y);
+      return write(R,v,floatTag(v));
+    }
+    const t=at==="unsigned"||bt==="unsigned"?"unsigned":"signed";
+    const convert=x=>t==="unsigned"?BigInt.asUintN(64,BigInt(x)):BigInt(x);
+    const x=convert(b),y=convert(a);
+    return write(R,checkedInteger(name==="*"?x*y:name==="-"?x-y:x/y,t),t);
+  }
+  if(name==="string/join"){
+    if(typeof a!=="string"||!Array.isArray(b))reject("JOIN_DOMAIN");
+    return write(R,arrayMembers(tx.state,subject.endpoint).map(p=>{
+      const x=read(p),t=numericTag(tx,x.endpoint);
+      if(x.value===null)return "";
+      if(typeof x.value==="object")reject("JOIN_DOMAIN");
+      if(t&&isFloat(t))return legacyFixed(x.value,t);
+      return String(x.value);
+    }).join(a));
+  }
+  if(name==="erase"){
+    if(typeof a!=="string"||!b||typeof b!=="object"||Array.isArray(b))reject("ERASE_DOMAIN");
+    const matches=matchingMemberRelations(tx.state,subject.endpoint,Key(a));
+    if(!matches.length)return;
+    if(matches.length!==1)reject("AMBIGUOUS_CONTEXT_PATH");
+    pc3UniqueStructuralAncestry(tx,S,subject.endpoint);
+    applyOneMO(tx,{op:"deleteRelation",id:matches[0][0]},"pc3-erase");return;
+  }
+  if(name==="union"){
+    const incoming=Array.isArray(a)?arrayMembers(tx.state,o.endpoint).map(p=>read(p)):a===null?[]:[o];
+    const parts=incoming.map(x=>({value:x.value,tags:captureNumericTags(tx,x.endpoint)}));
+    const sc=collectStructuralClosure(tx,S),oc=collectStructuralClosure(tx,O),rc=collectStructuralClosure(tx,R);
+    if((parts.length||!Array.isArray(b))&&(setIntersects(sc.P,oc.P)||compoundIntersection(tx,sc.N,oc.N)))reject("PC3_MATERIALIZATION_OVERLAP");
+    if(R.id!==S.id&&(setIntersects(sc.P,rc.P)||compoundIntersection(tx,sc.N,rc.N)))reject("PC3_MATERIALIZATION_OVERLAP");
+    let length=Array.isArray(b)?b.length:0;
+    if(!Array.isArray(b)){
+      pc3UniqueStructuralAncestry(tx,S,subject.endpoint);
+      if(b!==null)parts.unshift({value:b,tags:captureNumericTags(tx,subject.endpoint)});
+      guardedRebind(tx,S,appendJSON(tx,[],"pc3-union-array"),"pc3-union");
+    }
+    if(parts.length){
+      if(length+parts.length>MATERIALIZATION_LIMIT)reject("MATERIALIZATION_LIMIT");
+      pc3Materialize(tx,S,Index(length+parts.length-1));
+      for(const x of parts){
+        const p=pc3Materialize(tx,S,Index(length++));
+        guardedRebind(tx,p,appendJSON(tx,x.value,"pc3-union-copy",x.tags),"pc3-union");
+      }
+    }
+    return copySlots(tx,S,R,frameId);
+  }
+  reject("UNKNOWN_CONTROLLER");
+}
+export function createPC3S3Session(source,{registry={},rawSource=false,rawRegistry={}}={}){
+  const input=rawSource?rawNumericInput(source):parsedNumericInput(source);
+  const entries=registry instanceof Map?[...registry]:Object.entries(registry);
+  const typed=new Map(entries.map(([k,v])=>[k,parsedNumericInput(v)]));
+  for(const [k,v] of Object.entries(rawRegistry))typed.set(k,rawNumericInput(v));
+  const session=createPC2A1Session(input.value,{registry:new Map([...typed].map(([k,v])=>[k,v.value]))});
+  session.numericTags=new Map();
+  session.registryTags=new Map([...typed].map(([k,v])=>[k,[...v.tags]]));
+  walkNumeric(session.state,session.sourceRoot,(id,value,path)=>{
+    const tag=input.tags.get(JSON.stringify(path));checkNumericTag(value,tag);session.numericTags.set(id,tag);
+  });
+  return session;
+}
+
 function primitiveConditional(tx, frameId, name) {
   const frame = frameRecord(tx.state, frameId);
   if (frame.parent === null) reject("CONDITION_PARENT_REQUIRED");
@@ -1159,7 +1403,8 @@ function dispatchPrimitive(tx, frameId, name) {
   }
   if (!isA2Family(tx.profile)) reject("UNKNOWN_CONTROLLER");
   if (isPC3(tx.profile) && name === "get") return primitiveGetPC3(tx, frameId);
-  if (tx.profile === EXEC_PROFILE_PC3_S2 && S2_CONDITIONALS.has(name))
+  if (tx.profile === EXEC_PROFILE_PC3_S3 && S3_PRIMITIVES.has(name)) return primitiveS3(tx,frameId,name);
+  if (isS2Family(tx.profile) && S2_CONDITIONALS.has(name))
     return primitiveConditional(tx, frameId, name);
   if (name === "is_string") return primitivePredicateKind(tx, frameId, "string");
   if (name === "is_null") return primitivePredicateKind(tx, frameId, "null");
@@ -1241,7 +1486,7 @@ function footprintFromTrace(trace, observedReads, preparedReads, baselineRelatio
       }
     }
 
-    if (event.op === "pc3-materialize" ||
+    if (event.op === "pc3-erase" || event.op === "pc3-union" || event.op === "pc3-materialize" ||
         event.op === "lvalue-member" ||
         event.op === "lvalue-promote" ||
         event.op === "lvalue-promote-rebind" ||
@@ -1416,13 +1661,14 @@ function executeSlot(tx, frameId, slot) {
 
   if (node.kind === "null") return;
   if (node.kind === "boolean" || node.kind === "number") {
-    return writeScalarToR(tx, frameId, projectValue(tx, endpoint));
+    return writeScalarToR(tx, frameId, projectValue(tx, endpoint),tx.numericTags ? captureNumericTags(tx,endpoint) : undefined);
   }
   if (node.kind === "string") {
     const name = projectValue(tx, endpoint);
     const admitted = isA2Family(tx.profile) ? A2_ADMITTED_PRIMITIVES : A1_ADMITTED_PRIMITIVES;
     if (admitted.has(name) || (isPC3(tx.profile) && name === "get") ||
-        (tx.profile === EXEC_PROFILE_PC3_S2 && S2_CONDITIONALS.has(name))) return dispatchPrimitive(tx, frameId, name);
+        (isS2Family(tx.profile) && S2_CONDITIONALS.has(name)) ||
+        (tx.profile === EXEC_PROFILE_PC3_S3 && S3_PRIMITIVES.has(name))) return dispatchPrimitive(tx, frameId, name);
     if (!isA2Family(tx.profile)) reject("UNKNOWN_CONTROLLER");
     const resolved = resolveWithLoad(tx, frameId, name);
     record(tx, { op: "exec-address", frame: frameId, address: name, slot: resolved.slot.id });
@@ -1471,7 +1717,8 @@ export function snapshotPC2A1Session(session) {
     registry: mapJSON(session.registry),
     namespace: [...session.namespace.entries()].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0),
     allocator: { ...session.allocator },
-    host: { ...session.host }
+    host: { ...session.host },
+    ...(session.numericTags ? {numericTags:mapJSON(session.numericTags),registryTags:mapJSON(session.registryTags)} : {})
   });
 }
 
@@ -1563,6 +1810,10 @@ export function executePC3S2(session, { entry } = {}) {
   return executeA2Family(session, entry, EXEC_PROFILE_PC3_S2);
 }
 
+export function executePC3S3(session, {entry} = {}) {
+  return executeA2Family(session,entry,EXEC_PROFILE_PC3_S3);
+}
+
 function executeA2Family(session, entry, profile) {
   if (entry !== "EXEC") {
     return {
@@ -1578,6 +1829,7 @@ function executeA2Family(session, entry, profile) {
 
   const tx = beginTransaction(session, { profile });
   try {
+    if (profile === EXEC_PROFILE_PC3_S3 && !tx.numericTags) reject("NUMERIC_METADATA_REQUIRED");
     assertCanonicalSourceRoot(tx);
     const initial = appendJSON(tx, null, "a2-run-result-null");
     const runtime = createRuntimeSlot(tx, initial, "a2-run-result-slot");

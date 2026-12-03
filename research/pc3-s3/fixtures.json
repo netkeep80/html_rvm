@@ -1,0 +1,478 @@
+[
+  {
+    "id": "A01",
+    "source": "{\"O\":3,\"S\":7,\"$rel\":[{\"$rel\":\"*\",\"$obj\":{\"$ref\":\"$ent/O\"},\"$sub\":{\"$ref\":\"$ent/S\"}}]}",
+    "R": 21,
+    "old": "OK",
+    "new": "OK",
+    "Rtag": "unsigned"
+  },
+  {
+    "id": "A02",
+    "source": "{\"O\":2,\"S\":7,\"$rel\":[{\"$rel\":\"-\",\"$obj\":{\"$ref\":\"$ent/O\"},\"$sub\":{\"$ref\":\"$ent/S\"}}]}",
+    "R": 5,
+    "old": "OK",
+    "new": "OK",
+    "Rtag": "unsigned"
+  },
+  {
+    "id": "A03",
+    "source": "{\"O\":2,\"S\":7,\"$rel\":[{\"$rel\":\":\",\"$obj\":{\"$ref\":\"$ent/O\"},\"$sub\":{\"$ref\":\"$ent/S\"}}]}",
+    "R": 3,
+    "old": "OK",
+    "new": "OK",
+    "Rtag": "unsigned"
+  },
+  {
+    "id": "A04",
+    "source": "{\"O\":2,\"S\":7.0,\"$rel\":[{\"$rel\":\":\",\"$obj\":{\"$ref\":\"$ent/O\"},\"$sub\":{\"$ref\":\"$ent/S\"}}]}",
+    "R": 3.5,
+    "old": "OK",
+    "new": "OK",
+    "Rtag": "float"
+  },
+  {
+    "id": "A05",
+    "source": "{\"O\":-2,\"S\":-7,\"$rel\":[{\"$rel\":\":\",\"$obj\":{\"$ref\":\"$ent/O\"},\"$sub\":{\"$ref\":\"$ent/S\"}}]}",
+    "R": 3,
+    "old": "OK",
+    "new": "OK",
+    "Rtag": "signed"
+  },
+  {
+    "id": "A06",
+    "source": "{\"O\":false,\"S\":7,\"$rel\":[{\"$rel\":\"*\",\"$obj\":{\"$ref\":\"$ent/O\"},\"$sub\":{\"$ref\":\"$ent/S\"}}]}",
+    "R": null,
+    "old": "OK",
+    "new": "OK"
+  },
+  {
+    "id": "A07",
+    "source": "{\"O\":9,\"S\":\"sentinel\",\"$rel\":[{\"$rel\":\"sqrt\",\"$obj\":{\"$ref\":\"$ent/O\"},\"$sub\":{\"$ref\":\"$ent/S\"}}]}",
+    "R": null,
+    "old": "OK",
+    "new": "OK",
+    "Safter": 3,
+    "Stag": "float"
+  },
+  {
+    "id": "A08",
+    "source": "{\"O\":[1,2.5,null,\"x\",-1],\"S\":null,\"$rel\":[{\"$rel\":\"sum\",\"$obj\":{\"$ref\":\"$ent/O\"},\"$sub\":{\"$ref\":\"$ent/S\"}}]}",
+    "R": null,
+    "old": "OK",
+    "new": "OK",
+    "Safter": 2.5,
+    "Stag": "float"
+  },
+  {
+    "id": "A09",
+    "source": "{\"O\":[1,2.5,-2.5],\"S\":null,\"$rel\":[{\"$rel\":\"sum\",\"$obj\":{\"$ref\":\"$ent/O\"},\"$sub\":{\"$ref\":\"$ent/S\"}}]}",
+    "R": null,
+    "old": "OK",
+    "new": "OK",
+    "Safter": 1,
+    "Stag": "signed"
+  },
+  {
+    "id": "C01",
+    "source": "{\"O\":{\"a\":[1,2.0]},\"S\":{\"a\":[1.0,2]},\"$rel\":[{\"$rel\":\"==\",\"$obj\":{\"$ref\":\"$ent/O\"},\"$sub\":{\"$ref\":\"$ent/S\"}}]}",
+    "R": true,
+    "old": "OK",
+    "new": "OK"
+  },
+  {
+    "id": "C02",
+    "source": "{\"O\":0,\"S\":0.0,\"$rel\":[{\"$rel\":\"!=\",\"$obj\":{\"$ref\":\"$ent/O\"},\"$sub\":{\"$ref\":\"$ent/S\"}}]}",
+    "R": false,
+    "old": "OK",
+    "new": "OK"
+  },
+  {
+    "id": "C03",
+    "source": "{\"O\":2,\"S\":7,\"$rel\":[{\"$rel\":\">\",\"$obj\":{\"$ref\":\"$ent/O\"},\"$sub\":{\"$ref\":\"$ent/S\"}}]}",
+    "R": true,
+    "old": "OK",
+    "new": "OK"
+  },
+  {
+    "id": "C04",
+    "source": "{\"O\":2,\"S\":7.0,\"$rel\":[{\"$obj\":\"keep\",\"$rel\":\"=\"},{\"$rel\":\">\",\"$obj\":{\"$ref\":\"$ent/O\"},\"$sub\":{\"$ref\":\"$ent/S\"}}]}",
+    "R": "keep",
+    "old": "OK",
+    "new": "OK"
+  },
+  {
+    "id": "C05",
+    "source": "{\"O\":\"é\",\"S\":\"abc\",\"$rel\":[{\"$rel\":\">\",\"$obj\":{\"$ref\":\"$ent/O\"},\"$sub\":{\"$ref\":\"$ent/S\"}}]}",
+    "R": true,
+    "old": "OK",
+    "new": "OK"
+  },
+  {
+    "id": "C06",
+    "source": "{\"O\":true,\"S\":false,\"$rel\":[{\"$rel\":\"&&\",\"$obj\":{\"$ref\":\"$ent/O\"},\"$sub\":{\"$ref\":\"$ent/S\"}}]}",
+    "R": false,
+    "old": "OK",
+    "new": "OK"
+  },
+  {
+    "id": "C07",
+    "source": "{\"O\":7.0,\"S\":null,\"$rel\":[{\"$rel\":\"is_number\",\"$obj\":{\"$ref\":\"$ent/O\"},\"$sub\":{\"$ref\":\"$ent/S\"}}]}",
+    "R": null,
+    "old": "OK",
+    "new": "OK",
+    "Safter": true
+  },
+  {
+    "id": "C08",
+    "source": "{\"O\":null,\"S\":null,\"$rel\":[{\"$rel\":\"is_not_null\",\"$obj\":{\"$ref\":\"$ent/O\"},\"$sub\":{\"$ref\":\"$ent/S\"}}]}",
+    "R": null,
+    "old": "OK",
+    "new": "OK",
+    "Safter": false
+  },
+  {
+    "id": "D01",
+    "source": "{\"O\":\"abcd\",\"S\":null,\"$rel\":[{\"$rel\":\"size\",\"$obj\":{\"$ref\":\"$ent/O\"},\"$sub\":{\"$ref\":\"$ent/S\"}}]}",
+    "R": null,
+    "old": "OK",
+    "new": "OK",
+    "Safter": 1,
+    "Stag": "unsigned"
+  },
+  {
+    "id": "D02",
+    "source": "{\"O\":null,\"S\":null,\"$rel\":[{\"$rel\":\"size\",\"$obj\":{\"$ref\":\"$ent/O\"},\"$sub\":{\"$ref\":\"$ent/S\"}}]}",
+    "R": null,
+    "old": "OK",
+    "new": "OK",
+    "Safter": 0,
+    "Stag": "unsigned"
+  },
+  {
+    "id": "D03",
+    "source": "{\"O\":7,\"S\":null,\"$rel\":[{\"$rel\":\"float\",\"$obj\":{\"$ref\":\"$ent/O\"},\"$sub\":{\"$ref\":\"$ent/S\"}}]}",
+    "R": null,
+    "old": "OK",
+    "new": "OK",
+    "Safter": 7,
+    "Stag": "float"
+  },
+  {
+    "id": "D04",
+    "source": "{\"O\":\"-0.0\",\"S\":null,\"$rel\":[{\"$rel\":\"float\",\"$obj\":{\"$ref\":\"$ent/O\"},\"$sub\":{\"$ref\":\"$ent/S\"}}]}",
+    "R": null,
+    "old": "OK",
+    "new": "OK",
+    "Safter": 0,
+    "Stag": "float:-0"
+  },
+  {
+    "id": "D05",
+    "source": "{\"$rel\":[{\"$obj\":8,\"$rel\":\"=\"},{\"$rel\":\"json/null\"}]}",
+    "R": null,
+    "old": "OK",
+    "new": "OK"
+  },
+  {
+    "id": "D06",
+    "source": "{\"$rel\":[{\"$obj\":8,\"$rel\":\"=\"},{\"$rel\":\"json/object\"}]}",
+    "R": {},
+    "old": "OK",
+    "new": "OK"
+  },
+  {
+    "id": "D07",
+    "source": "{\"O\":{\"from\":1,\"to\":5,\"step\":2},\"S\":null,\"$rel\":[{\"$rel\":\"sequence/integer\",\"$obj\":{\"$ref\":\"$ent/O\"},\"$sub\":{\"$ref\":\"$ent/S\"}}]}",
+    "R": null,
+    "old": "OK",
+    "new": "OK",
+    "Safter": [
+      1,
+      3,
+      5
+    ],
+    "Stags": [
+      "signed",
+      "signed",
+      "signed"
+    ]
+  },
+  {
+    "id": "D08",
+    "source": "{\"O\":\";\",\"S\":[7,7.0,-0.0,null,true,1.2345675],\"$rel\":[{\"$rel\":\"string/join\",\"$obj\":{\"$ref\":\"$ent/O\"},\"$sub\":{\"$ref\":\"$ent/S\"}}]}",
+    "R": "7;7.000000;-0.000000;;true;1.234568",
+    "old": "OK",
+    "new": "OK"
+  },
+  {
+    "id": "D09",
+    "source": "{\"O\":\"a\",\"S\":{\"a\":1,\"b\":2},\"$rel\":[{\"$rel\":\"erase\",\"$obj\":{\"$ref\":\"$ent/O\"},\"$sub\":{\"$ref\":\"$ent/S\"}}]}",
+    "R": null,
+    "old": "OK",
+    "new": "OK",
+    "Safter": {
+      "b": 2
+    },
+    "identity": "erase"
+  },
+  {
+    "id": "D10",
+    "source": "{\"O\":\"missing\",\"S\":{\"a\":1},\"$rel\":[{\"$rel\":\"erase\",\"$obj\":{\"$ref\":\"$ent/O\"},\"$sub\":{\"$ref\":\"$ent/S\"}}]}",
+    "R": null,
+    "old": "OK",
+    "new": "OK",
+    "Safter": {
+      "a": 1
+    },
+    "identity": "unchanged"
+  },
+  {
+    "id": "D11",
+    "source": "{\"O\":[2.0,3],\"S\":[1],\"$rel\":[{\"$rel\":\"union\",\"$obj\":{\"$ref\":\"$ent/O\"},\"$sub\":{\"$ref\":\"$ent/S\"}}]}",
+    "R": [
+      1,
+      2,
+      3
+    ],
+    "old": "OK",
+    "new": "OK",
+    "Safter": [
+      1,
+      2,
+      3
+    ],
+    "Rtags": [
+      "unsigned",
+      "float",
+      "unsigned"
+    ],
+    "identity": "union"
+  },
+  {
+    "id": "D12",
+    "source": "{\"O\":2.0,\"S\":7,\"$rel\":[{\"$rel\":\"union\",\"$obj\":{\"$ref\":\"$ent/O\"},\"$sub\":{\"$ref\":\"$ent/S\"}}]}",
+    "R": [
+      7,
+      2
+    ],
+    "old": "OK",
+    "new": "OK",
+    "Safter": [
+      7,
+      2
+    ],
+    "Rtags": [
+      "unsigned",
+      "float"
+    ]
+  },
+  {
+    "id": "D13",
+    "source": "{\"$rel\":[{\"$obj\":[1],\"$rel\":\"=\"},{\"$rel\":\"union\",\"$obj\":[2]}]}",
+    "R": [
+      1,
+      2
+    ],
+    "old": "OK",
+    "new": "OK",
+    "Rtags": [
+      "unsigned",
+      "unsigned"
+    ]
+  },
+  {
+    "id": "T01",
+    "source": "{\"S\":null,\"$rel\":[{\"$rel\":\"float\",\"$obj\":7,\"$sub\":{\"$ref\":\"$ent/S\"}},{\"$obj\":{\"$ref\":\"$ent/S\"},\"$rel\":\"=\"},{\"$rel\":\"string/join\",\"$obj\":\";\",\"$sub\":[7.0]}]}",
+    "R": "7.000000",
+    "old": "OK",
+    "new": "OK",
+    "Safter": 7,
+    "Stag": "float"
+  },
+  {
+    "id": "T02",
+    "source": "{\"A\":[7.0],\"$rel\":[{\"$rel\":\"get\",\"$obj\":0,\"$sub\":{\"$ref\":\"$ent/A\"}}]}",
+    "R": 7,
+    "old": "OK",
+    "new": "OK",
+    "Rtag": "float"
+  },
+  {
+    "id": "T03",
+    "source": "{\"$obj\":[7.0,2],\"$rel\":\"foreachobj\",\"$sub\":{\"$obj\":{\"$ref\":\"$obj\"},\"$rel\":\"=\"}}",
+    "R": [
+      7,
+      2
+    ],
+    "old": "OK",
+    "new": "OK",
+    "Rtags": [
+      "float",
+      "unsigned"
+    ]
+  },
+  {
+    "id": "T04",
+    "source": "{\"$obj\":[7.0,null],\"$rel\":\"where\",\"$sub\":{\"$rel\":\"is_not_null\",\"$obj\":{\"$ref\":\"$obj\"}}}",
+    "R": [
+      7
+    ],
+    "old": "OK",
+    "new": "OK",
+    "Rtags": [
+      "float"
+    ]
+  },
+  {
+    "id": "T05",
+    "source": "{\"zero\":0.0,\"$rel\":[{\"$obj\":[0,2],\"$rel\":\"foreachobj\",\"$sub\":{\"$rel\":\"!=\",\"$obj\":{\"$ref\":\"$obj\"},\"$sub\":{\"$ref\":\"$$ent/zero\"}}}]}",
+    "R": [
+      false,
+      true
+    ],
+    "old": "OK",
+    "new": "OK"
+  },
+  {
+    "id": "T06",
+    "source": "{\"S\":null,\"$rel\":[{\"$obj\":{\"$ref\":\"data/x\"},\"$rel\":\"=\",\"$sub\":{\"$ref\":\"$ent/S\"}},{\"$rel\":\"string/join\",\"$obj\":\";\",\"$sub\":{\"$ref\":\"data/list\"}}]}",
+    "R": "7.000000",
+    "old": "NOT_RUN",
+    "new": "OK",
+    "Safter": 7,
+    "Stag": "float",
+    "rawRegistry": {
+      "data": "{\"x\":7.0,\"list\":[7.0]}"
+    }
+  },
+  {
+    "id": "T07",
+    "source": "{\"$rel\":[{\"$obj\":7.0,\"$rel\":\"=\"},{\"$rel\":\":\",\"$obj\":2,\"$sub\":{\"$ref\":\"$rel\"}}]}",
+    "R": 3.5,
+    "old": "OK",
+    "new": "OK",
+    "Rtag": "float"
+  },
+  {
+    "id": "B01",
+    "source": "{\"O\":0,\"S\":7,\"$rel\":[{\"$rel\":\":\",\"$obj\":{\"$ref\":\"$ent/O\"},\"$sub\":{\"$ref\":\"$ent/S\"}}]}",
+    "new": "NUMERIC_ZERO_DIVISOR",
+    "old": "NOT_RUN"
+  },
+  {
+    "id": "B02",
+    "source": "{\"$rel\":\"sqrt\",\"$obj\":-1}",
+    "new": "NUMERIC_DOMAIN",
+    "old": "NOT_RUN"
+  },
+  {
+    "id": "B03",
+    "source": "{\"$rel\":\"float\",\"$obj\":\"2abc\"}",
+    "new": "NUMERIC_TEXT",
+    "old": "NOT_RUN"
+  },
+  {
+    "id": "B04",
+    "source": "{\"$rel\":\"&&\",\"$obj\":1,\"$sub\":true}",
+    "new": "BOOLEAN_REQUIRED",
+    "old": "THROW"
+  },
+  {
+    "id": "B05",
+    "source": "{\"$rel\":\"sequence/integer\",\"$obj\":{\"from\":1,\"to\":5,\"step\":0}}",
+    "new": "SEQUENCE_DOMAIN",
+    "old": "NOT_RUN"
+  },
+  {
+    "id": "B06",
+    "source": "{\"$rel\":\"sequence/integer\",\"$obj\":{\"from\":0,\"to\":4096}}",
+    "new": "MATERIALIZATION_LIMIT",
+    "old": "NOT_RUN"
+  },
+  {
+    "id": "B07",
+    "source": "{\"O\":2,\"S\":9007199254740991,\"$rel\":[{\"$rel\":\"*\",\"$obj\":{\"$ref\":\"$ent/O\"},\"$sub\":{\"$ref\":\"$ent/S\"}}]}",
+    "new": "NUMERIC_RANGE",
+    "old": "NOT_RUN"
+  },
+  {
+    "id": "B08",
+    "source": "{\"$rel\":\"string/join\",\"$obj\":\";\",\"$sub\":[{}]}",
+    "new": "JOIN_DOMAIN",
+    "old": "THROW"
+  },
+  {
+    "id": "B09",
+    "source": "{\"S\":{\"a\":1},\"$rel\":[{\"$obj\":[1],\"$rel\":\"foreachobj\",\"$sub\":{\"$rel\":\"erase\",\"$obj\":\"a\",\"$sub\":{\"$ref\":\"$$ent/S\"}}}]}",
+    "new": "ITERATOR_FOREIGN_WRITE",
+    "old": "NOT_RUN"
+  },
+  {
+    "id": "B10",
+    "source": "{\"S\":[1],\"$rel\":[{\"$obj\":[1],\"$rel\":\"foreachobj\",\"$sub\":{\"$rel\":\"union\",\"$obj\":2,\"$sub\":{\"$ref\":\"$$ent/S\"}}}]}",
+    "new": "ITERATOR_FOREIGN_WRITE",
+    "old": "NOT_RUN"
+  },
+  {
+    "id": "B11",
+    "source": "{\"S\":[1],\"T\":null,\"$rel\":[{\"$rel\":\"ALIAS\",\"$obj\":{\"$ref\":\"$ent/S\"},\"$sub\":{\"$ref\":\"$ent/T\"}},{\"$rel\":\"union\",\"$obj\":2,\"$sub\":{\"$ref\":\"$ent/S\"}}]}",
+    "new": "PC3_MATERIALIZATION_OVERLAP",
+    "old": "NOT_RUN"
+  },
+  {
+    "id": "B12",
+    "source": "{\"S\":{\"a\":1},\"$rel\":[{\"$rel\":\"erase\",\"$obj\":\"a\",\"$sub\":{\"$ref\":\"$ent/S\"}}]}",
+    "new": "RELATION_REFERENCED",
+    "old": "NOT_RUN",
+    "injectReferenced": "a"
+  },
+  {
+    "id": "B13",
+    "source": "{\"S\":[1],\"$rel\":[{\"$obj\":{\"a\":null,\"b\":null},\"$rel\":\"=\"},{\"$rel/a\":{\"$rel\":\"union\",\"$obj\":2,\"$sub\":{\"$ref\":\"$ent/S\"}},\"$rel/b\":1}]}",
+    "new": "H_UNPROVEN_INTERFERENCE",
+    "old": "NOT_RUN"
+  },
+  {
+    "id": "R2-01",
+    "source": "{\"$obj\":\"1e-999\",\"$rel\":\"float\"}",
+    "new": "NUMERIC_RANGE",
+    "old": "THROW"
+  },
+  {
+    "id": "R2-02",
+    "source": "{\"$obj\":\"1e-310\",\"$rel\":\"float\"}",
+    "new": "NUMERIC_RANGE",
+    "old": "THROW"
+  },
+  {
+    "id": "R2-03",
+    "source": "{\"$obj\":\"2.2250738585072012e-308\",\"$rel\":\"float\"}",
+    "new": "NUMERIC_RANGE",
+    "old": "THROW"
+  },
+  {
+    "id": "R2-04",
+    "source": "{\"$obj\":\"0e-999\",\"$rel\":\"float\"}",
+    "new": "OK",
+    "old": "OK",
+    "R": 0,
+    "Rtag": "float"
+  },
+  {
+    "id": "R2-05",
+    "source": "{\"$obj\":\"1e-307\",\"$rel\":\"float\"}",
+    "new": "OK",
+    "old": "OK",
+    "R": 1e-307,
+    "Rtag": "float"
+  },
+  {
+    "id": "R2-06",
+    "source": "{\"$obj\":\"2.2250738585072014e-308\",\"$rel\":\"float\"}",
+    "new": "NUMERIC_RANGE",
+    "old": "OK",
+    "R": 2.2250738585072014e-308,
+    "Rtag": "float"
+  }
+]
