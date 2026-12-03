@@ -1,0 +1,3 @@
+# PC4-B1 — unified live role forms
+
+Design accepted #78/7390788779; frozen #78/7390804250. Explicit `pc4Profile: "role-forms-v1"` on existing indexed deadline core and worker. O/$objref, controller/$relref, S/$subref mutually exclusive by presence; conflict priority O,R,S. Local O/S is actual member P; reference O/controller uses existing caller resolver; Sref uses existing caller lvalue planner; controller executes in child. Local controller may execute standalone reference in child. Preserve C0/C1, existing H/capability/transaction semantics and source visibility. No new runtime or carrier, no production authority. 50 cases + six controls including previous A fixtures. Native evidence pending; no full corpus migration before B2.

@@ -25,6 +25,9 @@ export const PC2_A1_ROOT_SOURCE_SLOT = "j1:source-root";
 const ROLE_KEY = Object.freeze({ O: "$obj", R: "$rel", S: "$sub" });
 const PC4_O_REF = "$objref";
 const PC4_O_PROFILE = "obj-role-v1";
+const PC4_ROLE_PROFILE = "role-forms-v1";
+const PC4_REF_KEY = Object.freeze({ O: PC4_O_REF, R: "$relref", S: "$subref" });
+const PC4_ROLE_DIAG = Object.freeze({ O: "OBJ", R: "REL", S: "SUB" });
 const ROLE_NAME = Object.freeze({ ent: "E", obj: "O", rel: "R", sub: "S" });
 const A1_ADMITTED_PRIMITIVES = new Set(["=", "add_entity"]);
 const A2_ADMITTED_PRIMITIVES = new Set([
@@ -2233,31 +2236,50 @@ function executeLambdaObject(tx, frameId, modelSlot) {
   }
 }
 
+// Read the actual address occurrence, preserving existing dependency and
+// capability accounting. Role selection itself never resolves an address.
+function pc4Address(tx, reference, role) {
+  const term = readRelation(tx, reference);
+  if (term.target.sort !== "N" || tx.state.mo.nodes.get(term.target.id)?.kind !== "string")
+    reject("PC4_" + PC4_ROLE_DIAG[role] + "REF_TYPE");
+  return projectValue(tx, term.target);
+}
+
 function executeEntity(tx, callerFrame, modelSlot) {
   const { members } = objectMembers(tx, modelSlot);
-  const controllerSlot = members.get(ROLE_KEY.R);
+  const c2 = tx.pc4Profile === PC4_ROLE_PROFILE;
+  const controllerRef = c2 ? members.get(PC4_REF_KEY.R) : undefined;
+  const controllerSlot = members.get(ROLE_KEY.R) ?? controllerRef;
   if (!controllerSlot) return executeLambdaObject(tx, callerFrame, modelSlot);
 
   const callerR = roleSlot(tx.state, callerFrame, "R");
-  let O;
-  if (tx.pc4Profile === PC4_O_PROFILE) {
-    // Select the source form before resolving any role. A literal is its
-    // actual member occurrence, not a dereferenced descriptor or a copy.
-    const local = members.get(ROLE_KEY.O), reference = members.get(PC4_O_REF);
-    if (local && reference) reject("PC4_OBJ_ROLE_CONFLICT");
-    if (reference) {
-      const term = readRelation(tx, reference);
-      if (term.target.sort !== "N" || tx.state.mo.nodes.get(term.target.id)?.kind !== "string")
-        reject("PC4_OBJREF_TYPE");
-      O = resolveWithLoad(tx, callerFrame, projectValue(tx, term.target)).slot;
-    } else O = local ?? callerR;
+  let O, controller, S;
+  if (c2 || tx.pc4Profile === PC4_O_PROFILE) {
+    // All conflicts precede any O/controller/S preparation, including loads
+    // and materialization. O-only C1 retains its admitted behavior.
+    for (const role of c2 ? ["O", "R", "S"] : ["O"]) {
+      if (members.has(ROLE_KEY[role]) && members.has(PC4_REF_KEY[role]))
+        reject("PC4_" + PC4_ROLE_DIAG[role] + "_ROLE_CONFLICT");
+    }
+    const local = members.get(ROLE_KEY.O), reference = members.get(PC4_REF_KEY.O);
+    O = reference ? resolveWithLoad(tx, callerFrame, pc4Address(tx, reference, "O")).slot : local ?? callerR;
   } else O = members.has(ROLE_KEY.O)
     ? prepareRoleTerm(tx, callerFrame, members.get(ROLE_KEY.O), { lvalue: false }).slot
     : callerR;
-  const controller = prepareController(tx, callerFrame, controllerSlot);
-  const S = members.has(ROLE_KEY.S)
-    ? prepareRoleTerm(tx, callerFrame, members.get(ROLE_KEY.S), { lvalue: true }).slot
-    : callerR;
+  if (c2) {
+    controller = controllerRef
+      ? { kind: "ref", slot: resolveWithLoad(tx, callerFrame, pc4Address(tx, controllerRef, "R")).slot }
+      : { kind: "slot", slot: controllerSlot };
+    const subjectRef = members.get(PC4_REF_KEY.S);
+    S = subjectRef
+      ? planLValues(tx, callerFrame, [pc4Address(tx, subjectRef, "S")], { conflictCheck: false })[0].slot
+      : members.get(ROLE_KEY.S) ?? callerR;
+  } else {
+    controller = prepareController(tx, callerFrame, controllerSlot);
+    S = members.has(ROLE_KEY.S)
+      ? prepareRoleTerm(tx, callerFrame, members.get(ROLE_KEY.S), { lvalue: true }).slot
+      : callerR;
+  }
 
   const child = createFrameTx(tx, {
     E: modelSlot.id,
@@ -2316,10 +2338,12 @@ function executeSlot(tx, frameId, slot) {
   }
 
   const { members } = objectMembers(tx, slot);
-  if (members.has(ROLE_KEY.R)) return executeEntity(tx, frameId, slot);
+  const c2 = tx.pc4Profile === PC4_ROLE_PROFILE;
+  if (members.has(ROLE_KEY.R) || (c2 && members.has(PC4_REF_KEY.R))) return executeEntity(tx, frameId, slot);
   if (isA2Family(tx.profile) && slot.id === PC2_A1_ROOT_SOURCE_SLOT &&
       (members.has(ROLE_KEY.O) || members.has(ROLE_KEY.S) ||
-       (tx.pc4Profile === PC4_O_PROFILE && members.has(PC4_O_REF)))) {
+       ((c2 || tx.pc4Profile === PC4_O_PROFILE) && members.has(PC4_O_REF)) ||
+       (c2 && members.has(PC4_REF_KEY.S)))) {
     reject("NO_CONTROLLER");
   }
   return executeLambdaObject(tx, frameId, slot);
@@ -2461,7 +2485,7 @@ export function executePC3S4DeadlineCore(session,{growthGrant,materialization=40
     return {session,result:null,resultSlot:null,hostFrame:null,diagnostic:"INVALID_CLOCK_PROFILE",attemptedTrace:[],committedTrace:[]};
   if(s6bProfile!==undefined&&s6bProfile!==S6B_PROFILE&&s6bProfile!==S6B_TEXT_PROFILE)
     return {session,result:null,resultSlot:null,hostFrame:null,diagnostic:"INVALID_S6B_PROFILE",attemptedTrace:[],committedTrace:[]};
-  if(pc4Profile!==undefined&&pc4Profile!==PC4_O_PROFILE)
+  if(pc4Profile!==undefined&&pc4Profile!==PC4_O_PROFILE&&pc4Profile!==PC4_ROLE_PROFILE)
     return {session,result:null,resultSlot:null,hostFrame:null,diagnostic:"INVALID_PC4_PROFILE",attemptedTrace:[],committedTrace:[]};
   const read=clockRead===undefined?()=>Math.floor(globalThis.performance.now()*1000):clockRead;
   return executeA2Family(session,"EXEC",EXEC_PROFILE_PC3_S4,growthGrant,"indexed",undefined,{fuel:null,materialization,timed:true,countOperations,clockProfile,clockRead:read,s6bProfile,pc4Profile});
