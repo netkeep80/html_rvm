@@ -87,11 +87,11 @@ test("S5A A06 out of scope is not a semantic result; entire batch refused",()=>{
   }
 });
 test("S5A A07 seeded 64 bounded differential batches",()=>{
-  let seed=0x5a17;const rand=k=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed%k;};
-  let ok=0,bad=0;
+  let seed=0x5a17;const rand=k=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return (seed>>>16)%k;};
+  let ok=0,bad=0;const histogram=Array(8).fill(0);
   for(let i=0;i<64;i++){
     const s=base(),a=[n("n0","number",rand(11)),n("n1","string",String(rand(7))),p("p0",N("a"),Key("k"+rand(3)),N("n0")),p("p1",P("p0"),Role("meta"),N("n1"))];
-    const variant=rand(8);
+    const variant=rand(8);histogram[variant]++;
     if(variant===0)a.push(n("a"));
     else if(variant===1)a.push(p("p2",N("unknown"),Key("z"),N("n0")));
     else if(variant===2)a.push(roots(N("a"),N("a")));
@@ -103,6 +103,8 @@ test("S5A A07 seeded 64 bounded differential batches",()=>{
     const x=exact(s,a);if(x.outcome.status==="OK")ok++;else bad++;
   }
   assert.ok(ok>0&&bad>0);assert.equal(ok+bad,64);
+  assert.deepEqual(histogram,[4,5,8,8,10,11,13,5]);
+  console.log("S5A A07 seed variant histogram",JSON.stringify(histogram));
 });
 test("S5A A08 compact embed preserves exact identity order and G",()=>{
   const values=[null,false,0,{"z":[null,0,false,{"$rel":"="}],"a":{"":1,"$ref":"x"}},JSON.parse('{"__proto__":{"constructor":1},"2":[true],"1":0}'),[[],{},1,1]];
