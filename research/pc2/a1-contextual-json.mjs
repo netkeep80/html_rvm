@@ -124,7 +124,8 @@ function beginProbeTransaction(tx) {
     attemptedTrace: [],
     readDependencies: [],
     profile: tx.profile ?? EXEC_PROFILE_A1,
-    capability: cloneCapability(tx.capability)
+    capability: cloneCapability(tx.capability),
+    ...(tx.profile === EXEC_PROFILE_PC3_S4 ? {growthGrant: tx.growthGrant, multiHDepth: (tx.multiHDepth ?? 0) + 1} : {})
   };
   if (tx.executionBudget) probe.executionBudget = tx.executionBudget;
   else probe.executionFuel = tx.executionFuel;
@@ -280,9 +281,33 @@ function commitCapabilityShadow(tx, shadow) {
   tx.capability.ownedN = shadow.ownedN;
 }
 
-function applyAtomicMO(tx, actions, kind) {
-  const shadow = capabilityShadow(tx);
-  if (shadow) for (const action of actions) authorizeCapabilityAction(tx, action, shadow);
+// The only exception to item ownership is a validated batch of new null/index
+// pairs for a pre-admitted exact foreign array binding. Never transfer their
+// identities into ownedP/ownedN, or grant access to the foreign owner.
+function authorizeGrantedGrowth(tx, actions, grant) {
+  if (tx.profile !== EXEC_PROFILE_PC3_S4 || !tx.capability ||
+      tx.capability.growthGrant !== grant || tx.multiHDepth)
+    reject("ITERATOR_FOREIGN_WRITE");
+  const owner = N(grant.owner);
+  const relation = requireRelation(tx.state, P(grant.slot));
+  if (!sameEndpoint(relation.target, owner)) reject("GET_GROWTH_GRANT_INVALID");
+  const start = arrayMembers(tx.state, owner).length;
+  if (!actions.length || actions.length % 2 !== 0 ||
+      start + actions.length / 2 > MATERIALIZATION_LIMIT) reject("GET_GROWTH_GRANT_INVALID");
+  for (let i = 0; i < actions.length; i += 2) {
+    const n = actions[i], p = actions[i+1];
+    if (n.op !== "createNode" || n.kind !== "null" || n.payload !== null ||
+        p.op !== "createRelation" || !sameEndpoint(p.owner,owner) ||
+        p.label.kind !== "index" || p.label.value !== start+i/2 ||
+        !sameEndpoint(p.target,N(n.id)) || tx.state.mo.used.N.has(n.id) ||
+        tx.state.mo.used.P.has(p.id)) reject("GET_GROWTH_GRANT_INVALID");
+  }
+}
+
+function applyAtomicMO(tx, actions, kind, foreignGrant = null) {
+  const shadow = foreignGrant ? null : capabilityShadow(tx);
+  if (foreignGrant) authorizeGrantedGrowth(tx, actions, foreignGrant);
+  else if (shadow) for (const action of actions) authorizeCapabilityAction(tx, action, shadow);
   const result = executeMOAtomically(tx.state.mo, actions);
   record(tx, { op: kind, actions: actions.map(action => ({ ...action })), status: result.outcome.status, diagnostic: result.outcome.diagnostic });
   if (result.outcome.status !== "OK") reject(result.outcome.diagnostic ?? "MO_REJECT");
@@ -582,7 +607,7 @@ function pc3Reserve(tx, count) {
   tx.materializationRemaining -= count;
 }
 
-function pc3Materialize(tx, slot, label, ancestors = []) {
+function pc3Materialize(tx, slot, label, ancestors = [], getOnly = false) {
   const owner = readRelation(tx, slot).target;
   const value = projectValue(tx, owner);
   const array = Array.isArray(value);
@@ -596,7 +621,11 @@ function pc3Materialize(tx, slot, label, ancestors = []) {
     return member;
   }
   if (array && label.value >= MATERIALIZATION_LIMIT) reject("MATERIALIZATION_LIMIT");
-  pc3UniqueStructuralAncestry(tx, slot, owner);
+  const candidate = tx.capability?.growthGrant;
+  const grant = getOnly && array && tx.profile === EXEC_PROFILE_PC3_S4 &&
+    !tx.multiHDepth && candidate?.slot === slot.id && candidate.owner === owner.id &&
+    !tx.capability.ownedN.has(owner.id) ? candidate : null;
+  pc3UniqueStructuralAncestry(tx, slot, owner, grant !== null);
   for (const ancestor of ancestors) {
     const target = readRelation(tx, ancestor).target;
     pc3UniqueOwner(tx, ancestor, target, true);
@@ -612,7 +641,9 @@ function pc3Materialize(tx, slot, label, ancestors = []) {
     actions.push(nodeAction(n, null), {op:"createRelation", id:p, owner: endpointCopy(owner), label:coordinate, target:N(n)});
     member = P(p);
   }
-  applyAtomicMO(tx, actions, "pc3-materialize");
+  applyAtomicMO(tx, actions, grant ? "pc3-get-granted-growth" : "pc3-materialize", grant);
+  if (grant) record(tx, {op:"get-growth-use", slot:grant.slot, owner:grant.owner,
+    iterator:grant.iterator, from:value.length, to:label.value, status:"OK"});
   return member;
 }
 
@@ -658,7 +689,7 @@ function primitiveGetPC3(tx, frameId) {
     if (setIntersects(sc.P, oc.P) || compoundIntersection(tx, sc.N, oc.N))
       reject("PC3_MATERIALIZATION_OVERLAP");
   }
-  const member = pc3Materialize(tx, S, label);
+  const member = pc3Materialize(tx, S, label, [], true);
   copySlots(tx, member, R, frameId);
 }
 
@@ -958,6 +989,25 @@ function compoundIntersection(tx, a, b) {
   return false;
 }
 
+function prepareIteratorGrowthGrant(tx, kind, E, protectedP, protectedN, outputClosure) {
+  const grant = tx.growthGrant;
+  if (tx.profile !== EXEC_PROFILE_PC3_S4 || !grant || grant.iterator !== E.id) return null;
+  if (kind !== "foreachobj" || tx.capability || tx.multiHDepth) reject("GET_GROWTH_GRANT_SCOPE");
+  const slot = P(grant.slot);
+  const relation = readRelation(tx, slot);
+  if (relation.target.sort !== "N" || relation.target.id !== grant.owner ||
+      tx.state.mo.nodes.get(grant.owner)?.kind !== "array") reject("GET_GROWTH_GRANT_INVALID");
+  const closure = collectStructuralClosure(tx, slot);
+  if (setIntersects(closure.P,protectedP) || compoundIntersection(tx,closure.N,protectedN) ||
+      setIntersects(closure.P,outputClosure.P) || compoundIntersection(tx,closure.N,outputClosure.N))
+    reject("GET_GROWTH_GRANT_OVERLAP");
+  const value = projectValue(tx,relation.target);
+  if (!Array.isArray(value) || value.length > MATERIALIZATION_LIMIT) reject("GET_GROWTH_GRANT_INVALID");
+  pc3UniqueStructuralAncestry(tx,slot,relation.target);
+  record(tx,{op:"get-growth-grant",...grant,status:"OK"});
+  return grant;
+}
+
 function iteratorPreflight(tx, frameId, kind) {
   const outer = tx.capability;
   if (outer && !isS2Family(tx.profile)) reject("ITERATOR_UNPROVEN_EFFECT");
@@ -1019,6 +1069,7 @@ function iteratorPreflight(tx, frameId, kind) {
     }
   }
 
+  const growthGrant = prepareIteratorGrowthGrant(tx,kind,E,protectedP,protectedN,outputClosure);
   record(tx, {
     op: "iterator-enter",
     kind,
@@ -1031,7 +1082,7 @@ function iteratorPreflight(tx, frameId, kind) {
   });
   const freshArray = appendJSON(tx, [], `${kind}-output-array`);
   guardedRebind(tx, R, freshArray, `${kind}-output-reset`);
-  return { frame, E, O, R, S, items, outputArray: freshArray };
+  return { frame, E, O, R, S, items, outputArray: freshArray, growthGrant };
 }
 
 function createIteratorIndex(tx, outputSlot, index, kind) {
@@ -1164,6 +1215,7 @@ function primitiveForeach(tx, frameId) {
       S: resultP.id
     });
     const cap = itemCapability(tx, resultP, prep.R, prep.outputArray, previousP, previousN, i);
+    if (prep.growthGrant) cap.growthGrant = prep.growthGrant;
     withIteratorCapability(tx, cap, () => executeSlot(tx, itemFrame, prep.S));
     rememberIteratorOutput(tx, resultP, previousP, previousN, cap);
     retireFrameTx(tx, itemFrame);
@@ -1702,7 +1754,13 @@ function executeLambdaObject(tx, frameId, modelSlot) {
       preparedKind: prepared[i].kind,
       preparedSlot: prepared[i].slot?.id ?? null
     });
-    executePreparedBranch(tx, h, prepared[i]);
+    const previousDepth = tx.multiHDepth;
+    if (proof) tx.multiHDepth = (previousDepth ?? 0) + 1;
+    try {
+      executePreparedBranch(tx, h, prepared[i]);
+    } finally {
+      if (proof) tx.multiHDepth = previousDepth;
+    }
     retireFrameTx(tx, h);
     if (proof) {
       const trace = tx.attemptedTrace.slice(traceStart);
@@ -1919,11 +1977,11 @@ export function executePC3S3(session, {entry} = {}) {
 }
 
 // S4 is isolated until the complete H/get/native-corpus gates pass.
-export function executePC3S4(session, {entry} = {}) {
-  return executeA2Family(session, entry, EXEC_PROFILE_PC3_S4);
+export function executePC3S4(session, {entry, growthGrant} = {}) {
+  return executeA2Family(session, entry, EXEC_PROFILE_PC3_S4, growthGrant);
 }
 
-function executeA2Family(session, entry, profile) {
+function executeA2Family(session, entry, profile, growthGrant) {
   if (entry !== "EXEC") {
     return {
       session,
@@ -1939,6 +1997,15 @@ function executeA2Family(session, entry, profile) {
   const tx = beginTransaction(session, { profile });
   try {
     if (isS3Family(profile) && !tx.numericTags) reject("NUMERIC_METADATA_REQUIRED");
+    if (profile === EXEC_PROFILE_PC3_S4 && growthGrant !== undefined) {
+      if (!growthGrant || Object.keys(growthGrant).sort().join(",") !== "iterator,owner,slot" ||
+          !Object.values(growthGrant).every(id => typeof id === "string" && id.length > 0) ||
+          tx.state.mo.relations.get(growthGrant.slot)?.target?.sort !== "N" ||
+          tx.state.mo.relations.get(growthGrant.slot)?.target?.id !== growthGrant.owner ||
+          !tx.state.mo.relations.has(growthGrant.iterator))
+        reject("GET_GROWTH_GRANT_INVALID");
+      tx.growthGrant = {...growthGrant};
+    }
     assertCanonicalSourceRoot(tx);
     const initial = appendJSON(tx, null, "a2-run-result-null");
     const runtime = createRuntimeSlot(tx, initial, "a2-run-result-slot");

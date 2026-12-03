@@ -126,3 +126,74 @@ test("PC3-S4 HC06 nonlocal baseline write",()=>{
 test("PC3-S4 HC07 sibling read/write",()=>{
   rejectH(hSource({"$rel/a":1,"$rel/b":copy("$$rel/a")}),"H_READ_WRITE_CONFLICT");
 });
+
+const indexMember=(mo,owner,index)=>[...mo.relations].find(([,p])=>p.owner.sort==="N"&&p.owner.id===owner.id&&p.label.kind==="index"&&p.label.value===index);
+const getForeign={$obj:ref("$obj"),$rel:"get",$sub:ref("$$ent/S")};
+const growSource=(items=[0,1,2],body=getForeign,tail=[],extra={})=>({S:[7],...extra,$rel:[{$obj:items,$rel:"foreachobj",$sub:body},...tail]});
+function growthFixture(source,nested=false) {
+  const session=createPC3S3Session(source);
+  const mo=session.state.mo;
+  const [slot,s]=lookup(mo,session.sourceRoot,"S");
+  const [,rel]=lookup(mo,session.sourceRoot,"$rel");
+  const [outer,iterator]=indexMember(mo,rel.target,0);
+  const e=nested?lookup(mo,iterator.target,"$sub")[0]:outer;
+  return {session,grant:{slot,owner:s.target.id,iterator:e},original:indexMember(mo,s.target,0)};
+}
+const grow=(session,grant)=>executePC3S4(session,{entry:"EXEC",growthGrant:grant});
+function growthRollback(f,diagnostic) {
+  return rollback(f.session,(s)=>grow(s,f.grant),diagnostic);
+}
+for(const [id,items,expected] of [
+  ["G01",[0,1,2],[7,null,null]],
+  ["G02",[0,1,2,2],[7,null,null,null]]
+])test("PC3-S4 "+id+" bounded foreign get",()=>{
+  const {session,grant,original}=growthFixture(growSource(items));
+  const result=grow(session,grant);
+  liveFrames(session,result);
+  assert.deepEqual(result.result,expected);
+  const mo=result.session.state.mo;
+  assert.equal(mo.relations.get(grant.slot).target.id,grant.owner);
+  assert.deepEqual(mo.relations.get(original[0]),original[1]);
+  assert.deepEqual(projectPlainJSON(mo,{sort:"N",id:grant.owner}),[7,null,null]);
+  assert.equal(result.committedTrace.filter(e=>e.op==="get-growth-grant").length,1);
+  const growth=result.committedTrace.filter(e=>e.op==="pc3-get-granted-growth");
+  assert.equal(growth.flatMap(e=>e.actions).filter(a=>a.op==="createRelation").length,2);
+});
+test("PC3-S4 G03 no grant",()=>{
+  const f=growthFixture(growSource());
+  rollback(f.session,executePC3S4,"ITERATOR_FOREIGN_WRITE");
+});
+test("PC3-S4 G04 shared foreign owner",()=>{
+  const f=growthFixture(growSource([0,1,2],getForeign,[],{T:[7]}));
+  const [other]=lookup(f.session.state.mo,f.session.sourceRoot,"T");
+  const changed=executeMO(f.session.state.mo,{op:"rebindRelation",id:other,target:{sort:"N",id:f.grant.owner}});
+  assert.equal(changed.outcome.status,"OK");
+  f.session.state={...f.session.state,mo:changed.state};
+  growthRollback(f,"PC3_MATERIALIZATION_OVERLAP");
+});
+test("PC3-S4 G05 grant does not permit foreign rebind",()=>{
+  const f=growthFixture(growSource([1],[getForeign,{$obj:9,$rel:"=",$sub:ref("$$ent/S/0")}]));
+  const result=growthRollback(f,"ITERATOR_FOREIGN_WRITE");
+  assert.ok(result.attemptedTrace.some(e=>e.op==="get-growth-use"));
+});
+test("PC3-S4 G06 late error rolls back growth",()=>{
+  const f=growthFixture(growSource([0,1,2],getForeign,["missing-controller"]));
+  const result=growthRollback(f,"GLOBAL_NOT_FOUND");
+  assert.ok(result.attemptedTrace.some(e=>e.op==="get-growth-use"));
+});
+test("PC3-S4 G07 input overlaps grant",()=>{
+  const f=growthFixture(growSource(ref("$ent/S")));
+  growthRollback(f,"GET_GROWTH_GRANT_OVERLAP");
+});
+test("PC3-S4 G08 nested grant prohibited",()=>{
+  const f=growthFixture(growSource([0],{$obj:[0,1],$rel:"foreachobj",$sub:getForeign}),true);
+  growthRollback(f,"GET_GROWTH_GRANT_SCOPE");
+});
+test("PC3-S4 G09 multi-H grant prohibited",()=>{
+  const f=growthFixture(growSource([1],{"$rel/a":getForeign,"$rel/b":0}));
+  growthRollback(f,"ITERATOR_FOREIGN_WRITE");
+});
+test("PC3-S4 G10 bounded materialization",()=>{
+  const f=growthFixture(growSource([4096]));
+  growthRollback(f,"MATERIALIZATION_LIMIT");
+});
