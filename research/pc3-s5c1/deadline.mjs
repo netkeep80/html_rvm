@@ -41,9 +41,9 @@ function refused(session,diagnostic){
 }
 // Public deadline entry. The original host session is never transferred or
 // modified; structured clone makes the worker's input private.
-export async function executePC3S4Timed(session,{maxTimeMs,materialization=4096,countOperations=false,growthGrant,clockProfile}={}){
+export async function executePC3S4Timed(session,{maxTimeMs,materialization=4096,countOperations=false,growthGrant,clockProfile,s6bProfile}={}){
   const receipt=await runDeadlineWorker(new URL("./execution-worker.mjs",import.meta.url),
-    {session,options:{materialization,countOperations,growthGrant,clockProfile}},maxTimeMs);
+    {session,options:{materialization,countOperations,growthGrant,clockProfile,s6bProfile}},maxTimeMs);
   if(receipt.status!=="OK")return refused(session,receipt.status);
   const run=receipt.value;
   if(!run||typeof run!=="object"||!Array.isArray(run.committedTrace))return refused(session,"EXECUTION_WORKER_FAILED");

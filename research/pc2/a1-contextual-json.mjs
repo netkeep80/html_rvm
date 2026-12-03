@@ -36,6 +36,8 @@ const EXEC_PROFILE_PC3_S2 = "PC3_S2";
 const EXEC_PROFILE_PC3_S3 = "PC3_S3";
 const EXEC_PROFILE_PC3_S4 = "PC3_S4";
 const S6_CLOCK = "steady_clock/microseconds";
+const S6B_PROFILE = "exceptions-output";
+const S6B_PRIMITIVES = new Set(["throw","catch","print"]);
 const isS3Family = profile => profile === EXEC_PROFILE_PC3_S3 || profile === EXEC_PROFILE_PC3_S4;
 const isS2Family = profile => profile === EXEC_PROFILE_PC3_S2 || isS3Family(profile);
 const isPC3 = profile => profile === EXEC_PROFILE_PC3 || isS2Family(profile);
@@ -207,6 +209,7 @@ function beginProbeTransaction(tx) {
     ...(tx.profile === EXEC_PROFILE_PC3_S4 ? {growthGrant: tx.growthGrant, multiHDepth: (tx.multiHDepth ?? 0) + 1, shapeDependencies:[], isProbe:true} : {})
   };
   if (tx.clockProfile) {probe.clockProfile=tx.clockProfile;probe.clockRead=tx.clockRead;}
+  if(tx.s6bProfile)probe.s6bProfile=tx.s6bProfile;
   if (tx.executionBudget) probe.executionBudget = tx.executionBudget;
   else probe.executionFuel = tx.executionFuel;
   if (isPC3(tx.profile)){probe.materializationLimit=tx.materializationLimit;probe.materializationRemaining=tx.materializationRemaining;}
@@ -554,6 +557,12 @@ function retireFrameTx(tx, id) {
   assertCanonicalSourceRoot(tx);
 }
 
+// Preserve existing successful retirement. Opt-in S6b also unwinds language
+// exceptions so a caught exception cannot leave a live execution context.
+function executeRetiringFrame(tx,id,fn){
+  if(tx.s6bProfile){try{return fn();}finally{retireFrameTx(tx,id);}}
+  const result=fn();retireFrameTx(tx,id);return result;
+}
 function structuralRelations(state, owner) {
   const backend=state[EXECUTION_BACKEND];
   if(backend)return backend.outgoing(owner).filter(([,r])=>r.label.kind==="key"||r.label.kind==="index");
@@ -1115,9 +1124,7 @@ function primitiveView(tx, frameId) {
     model: current.roles.O,
     R: current.roles.S
   });
-  const result = executeSlot(tx, view, P(current.roles.O));
-  retireFrameTx(tx, view);
-  return result;
+  return executeRetiringFrame(tx,view,()=>executeSlot(tx,view,P(current.roles.O)));
 }
 
 function collectStructuralClosure(tx, rootSlot) {
@@ -1687,9 +1694,47 @@ function primitiveS6Clock(tx,frameId){
   tx.lastClock=value;
   writeScalarToR(tx,frameId,value,new Map([["[]","signed"]]));
 }
+// User-thrown values are not kernel diagnostics.
+class S6bUserThrow extends Error {
+  constructor(value,tags){super("user throw");this.value=value;this.tags=tags;}
+}
+function s6bPayload(tx,slot){
+  const root=readRelation(tx,slot).target;
+  const value=projectValue(tx,root);
+  return {value,tags:captureNumericTags(tx,root)};
+}
+function primitiveS6b(tx,frameId,name){
+  if(tx.isProbe||tx.multiHDepth)reject("S6B_H_UNPROVEN_EFFECT");
+  if(tx.capability)reject("ITERATOR_UNPROVEN_EFFECT");
+  const frame=frameRecord(tx.state,frameId);
+  if(name==="throw"||name==="print"){
+    const {value,tags}=s6bPayload(tx,roleSlot(tx.state,frameId,"O"));
+    if(name==="print"){
+      record(tx,{op:"host.print",frame:frameId,format:"json-value",value,tags:[...tags],status:"STAGED"});
+      return;
+    }
+    record(tx,{op:"user.throw",frame:frameId,status:"RAISED"});
+    throw new S6bUserThrow(value,tags);
+  }
+  if(frame.parent===null)reject("CATCH_PARENT_REQUIRED");
+  const caller=frameRecord(tx.state,frame.parent);
+  const execute=slot=>{
+    const child=createFrameTx(tx,{E:caller.roles.E,O:caller.roles.O,R:frame.roles.R,S:caller.roles.S},frame.parent,"catch-body");
+    return executeRetiringFrame(tx,child,()=>executeSlot(tx,child,slot));
+  };
+  try{execute(P(frame.roles.O));}
+  catch(error){
+    if(!(error instanceof S6bUserThrow))throw error;
+    const value=appendJSON(tx,error.value,"catch-payload-copy",error.tags);
+    guardedRebind(tx,P(frame.roles.R),value,"catch-payload");
+    record(tx,{op:"user.catch",frame:frameId,R:frame.roles.R,status:"CAUGHT"});
+    execute(P(frame.roles.S));
+  }
+}
 function dispatchPrimitive(tx, frameId, name) {
   record(tx, { op: "primitive-dispatch", frame: frameId, name });
   if (tx.clockProfile && name === S6_CLOCK) return primitiveS6Clock(tx,frameId);
+  if(tx.s6bProfile&&S6B_PRIMITIVES.has(name))return primitiveS6b(tx,frameId,name);
   if (name === "=") return primitiveCopy(tx, frameId);
   if (name === "add_entity") {
     if (tx.capability) reject("ITERATOR_UNPROVEN_EFFECT");
@@ -2099,11 +2144,10 @@ function executeLambdaObject(tx, frameId, modelSlot) {
     const previousDepth = tx.multiHDepth;
     if (proof) tx.multiHDepth = (previousDepth ?? 0) + 1;
     try {
-      executePreparedBranch(tx, h, prepared[i]);
+      executeRetiringFrame(tx,h,()=>executePreparedBranch(tx,h,prepared[i]));
     } finally {
       if (proof) tx.multiHDepth = previousDepth;
     }
-    retireFrameTx(tx, h);
     if (proof) {
       const trace = tx.attemptedTrace.slice(traceStart);
       const actual = scopeHFootprint(tx,trace,tx.readDependencies.slice(readStart),
@@ -2155,9 +2199,7 @@ function executeEntity(tx, callerFrame, modelSlot) {
     preparedController: controller.kind === "ref" ? controller.slot.id : controllerSlot.id
   });
 
-  const result = executeSlot(tx, child, controller.kind === "ref" ? controller.slot : controllerSlot);
-  retireFrameTx(tx, child);
-  return result;
+  return executeRetiringFrame(tx,child,()=>executeSlot(tx,child,controller.kind === "ref" ? controller.slot : controllerSlot));
 }
 
 function executeSlot(tx, frameId, slot) {
@@ -2179,7 +2221,7 @@ function executeSlot(tx, frameId, slot) {
     if (admitted.has(name) || (isPC3(tx.profile) && name === "get") ||
         (isS2Family(tx.profile) && S2_CONDITIONALS.has(name)) ||
         (isS3Family(tx.profile) && S3_PRIMITIVES.has(name)) ||
-        (tx.clockProfile && name === S6_CLOCK)) return dispatchPrimitive(tx, frameId, name);
+        (tx.clockProfile && name === S6_CLOCK) || (tx.s6bProfile&&S6B_PRIMITIVES.has(name))) return dispatchPrimitive(tx, frameId, name);
     if (!isA2Family(tx.profile)) reject("UNKNOWN_CONTROLLER");
     const resolved = resolveWithLoad(tx, frameId, name);
     record(tx, { op: "exec-address", frame: frameId, address: name, slot: resolved.slot.id });
@@ -2332,13 +2374,15 @@ export function executePC3S4(session, {entry, growthGrant,backend="reference",re
 
 // Internal entry for the isolated deadline worker. Do not call synchronously
 // from a host that needs cancellation. No operation-count rejection.
-export function executePC3S4DeadlineCore(session,{growthGrant,materialization=4096,countOperations=false,clockProfile,clockRead}={}){
+export function executePC3S4DeadlineCore(session,{growthGrant,materialization=4096,countOperations=false,clockProfile,clockRead,s6bProfile}={}){
   if(!Number.isSafeInteger(materialization)||materialization<1||materialization>MAX_S5C_MATERIALIZATION||typeof countOperations!=="boolean")
     return {session,result:null,resultSlot:null,hostFrame:null,diagnostic:"INVALID_RESOURCE_PROFILE",attemptedTrace:[],committedTrace:[]};
   if((clockProfile!==undefined&&clockProfile!==S6_CLOCK)||(clockRead!==undefined&&clockProfile!==S6_CLOCK))
     return {session,result:null,resultSlot:null,hostFrame:null,diagnostic:"INVALID_CLOCK_PROFILE",attemptedTrace:[],committedTrace:[]};
+  if(s6bProfile!==undefined&&s6bProfile!==S6B_PROFILE)
+    return {session,result:null,resultSlot:null,hostFrame:null,diagnostic:"INVALID_S6B_PROFILE",attemptedTrace:[],committedTrace:[]};
   const read=clockRead===undefined?()=>Math.floor(globalThis.performance.now()*1000):clockRead;
-  return executeA2Family(session,"EXEC",EXEC_PROFILE_PC3_S4,growthGrant,"indexed",undefined,{fuel:null,materialization,timed:true,countOperations,clockProfile,clockRead:read});
+  return executeA2Family(session,"EXEC",EXEC_PROFILE_PC3_S4,growthGrant,"indexed",undefined,{fuel:null,materialization,timed:true,countOperations,clockProfile,clockRead:read,s6bProfile});
 }
 
 function recordS4Accounting(tx,status) {
@@ -2371,6 +2415,7 @@ function executeA2Family(session, entry, profile, growthGrant,backend="reference
   if(!resources)return {session,result:null,resultSlot:null,hostFrame:null,diagnostic:"INVALID_RESOURCE_PROFILE",attemptedTrace:[],committedTrace:[]};
   const tx = beginTransaction(session, { profile,backend,resources });
   if(resources.clockProfile){tx.clockProfile=resources.clockProfile;tx.clockRead=resources.clockRead;}
+  if(resources.s6bProfile)tx.s6bProfile=resources.s6bProfile;
   try {
     if (isS3Family(profile) && !tx.numericTags) reject("NUMERIC_METADATA_REQUIRED");
     if (profile === EXEC_PROFILE_PC3_S4 && growthGrant !== undefined) {
@@ -2414,6 +2459,7 @@ function executeA2Family(session, entry, profile, growthGrant,backend="reference
       ...accounting
     };
   } catch (error) {
+    if(error instanceof S6bUserThrow&&tx.s6bProfile)error=new PC2A1Reject("USER_THROW_UNCAUGHT");
     if (!error?.diagnostic) throw error;
     recordS4Accounting(tx,"REJECT");
     return {

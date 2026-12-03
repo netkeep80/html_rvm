@@ -1,0 +1,119 @@
+{
+  "r1Run": 47172121286,
+  "r1Job": 144488008363,
+  "D02": {
+    "E01": {
+      "oldResult": {
+        "$rel": {
+          "throw": "payload"
+        }
+      }
+    },
+    "E02": {
+      "oldResult": {
+        "$rel": {
+          "throw": null
+        }
+      }
+    },
+    "E03": {
+      "oldResult": {
+        "$rel": {
+          "throw": {
+            "x": [
+              1,
+              true
+            ]
+          }
+        }
+      }
+    },
+    "E06": {
+      "oldResult": {
+        "[1]": {
+          "$rel": {
+            "throw": {
+              "v": 2
+            }
+          }
+        },
+        "handled": true
+      }
+    },
+    "E07": {
+      "oldResult": {
+        "$rel": {
+          "catch": {
+            "$rel": {
+              "throw": "outer"
+            }
+          }
+        }
+      }
+    },
+    "E13": {
+      "oldResult": {
+        "$rel": {
+          "throw": 7
+        }
+      },
+      "floatPointer": "/$rel/throw"
+    },
+    "E16": {
+      "oldResult": {
+        "$rel/x": {
+          "$rel": {
+            "throw": "H unwind"
+          }
+        }
+      }
+    },
+    "P05": {
+      "oldResult": {
+        "[1]": {
+          "$rel": {
+            "throw": "caught"
+          }
+        }
+      }
+    }
+  },
+  "D03": {
+    "E10": {
+      "oldResult": "must not catch",
+      "basis": "source-derived expectation; R1 observed OK, exact value not logged"
+    }
+  },
+  "D04": {
+    "cases": [
+      "P02",
+      "P06"
+    ],
+    "old": "immediate stdout",
+    "mo": "attempted only; committed trace empty"
+  },
+  "originals": {
+    "catch.test.json": {
+      "sha": "cf090bc2ca75e7a2f793673d84e7feed911a8ebf",
+      "threw": false,
+      "result": {
+        "$rel": {
+          "throw": "$ent/exception"
+        }
+      },
+      "stdout": "\"$ent/message\"\n"
+    },
+    "throw.test.json": {
+      "sha": "75e381a22a3416b709b6e0e532f0b4b51c8db0c1",
+      "threw": true,
+      "result": null,
+      "stdout": ""
+    },
+    "throw.rose.test.json": {
+      "sha": "ab3459f68025d3726a6143daef49b4f0784328f1",
+      "threw": true,
+      "result": null,
+      "stdout": ""
+    }
+  }
+}

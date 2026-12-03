@@ -1,0 +1,7 @@
+# PC3 S6b.1 — exceptions and staged output
+
+Design accepted #61/7387814123; frozen cases #61/7387841588. Explicit deadline-worker opt-in `exceptions-output`, default unchanged. Catch uses caller frame as lexical parent and copies thrown JSON projection with numeric metadata; kernel diagnostics are not catchable. V/H/VIEW cleanup on unwind, same transaction. Print is JSON-value receipt with numeric metadata, committed trace only on success; not stdout byte parity. Old immediate stdout and kernel catch differ; author decision needed before closure. 23 frozen cases + 2 controls, native old 16 + 3 unchanged historical observations. XML/tag and file DB witness remain S6b.2. No production host authority, grammar expansion or new carrier.
+
+## R2 — exact old representation, separate MO semantics
+
+R1 native Node25/25, C++30/39: 8 exact wrapper differences (9 assertions incl. float root). Preserve R1 frozen fixtures and all runtime bytes. D02 checks each raw old result unequal to MO expected and exactly equal to recorded complete old wrapper; E13 checks float at exact leaf. No generic unwrapping or value relaxation. D03 checks old handler after kernel error (E10 exact handler value predicted from source, not observed in R1). D04 old immediate output retained for P02/P06, new receipts remain attempted only. Original 3 historical files now also exact result/status/stdout checks and blob pins. R2 evidence preregistration #61/7387986758. No historical syntax support, no runtime changes. R2 native technical pass is not separate author acceptance of D02–D04.
