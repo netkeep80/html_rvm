@@ -1,0 +1,28 @@
+name: PC3 — S5B1 native transaction scale
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+    branches: [main]
+    paths:
+      - "src/mo-core.js"
+      - "research/pc3-s5b1/**"
+      - "tests/pc3-s5b1.test.mjs"
+      - ".github/workflows/pc3-s5b1.yml"
+permissions:
+  contents: read
+jobs:
+  transaction-scale:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "24"
+      - name: Native differential and scale observations
+        run: |
+          node --test tests/pc3-s5b1.test.mjs
+          node --max-old-space-size=4096 research/pc3-s5b1/scale.mjs
