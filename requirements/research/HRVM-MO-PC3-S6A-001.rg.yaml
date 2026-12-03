@@ -35,3 +35,9 @@ relations:
     target: { kind: artifact, path: "research/pc3-s6a/compare-diagnostics.mjs" }
   - predicates: [ verified_by ]
     target: { kind: artifact, path: "tests/pc3-s6a-comparison.test.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s6a/instrument-filename.py" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s6a/filename-legacy.inc" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s6a/filename-evidence.mjs" }
