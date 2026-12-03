@@ -29,7 +29,8 @@ try{
  if(global.gc)global.gc();
  phase="native indexed stage execution";
  const materialization=262144;
- const start=performance.now(),run=executePC3S4DeadlineCore(input,{materialization,countOperations:true});
+ const growthGrant={iteratorAddress:"#/PrepareFullReport/4",targetAddress:"#/MeasValues"};
+ const start=performance.now(),run=executePC3S4DeadlineCore(input,{materialization,countOperations:true,growthGrant});
  const executionMs=Math.round(performance.now()-start),peakRSSKiB=process.resourceUsage().maxRSS;
  phase="observations";
  assert.equal(digest(input),before);
@@ -47,7 +48,11 @@ try{
  const addresses=trace.filter(e=>e.op==="exec-address").map(e=>top(e.address));
  const stageEntries=addresses.filter(a=>stages.includes(a));
  assert.ok(stageEntries.every((v,i)=>v===prefix[i]));
- const summary={stage:stages[2],stageEntries,sourceHash:hash(JSON.stringify(source)),rows:230,imported:{N:n,P:p},setupMs,executionMs,peakRSSKiB,traceEvents:trace.length,committedEvents:run.committedTrace.length,diagnostic:run.diagnostic,accounting,backend:run.backendAccounting,ops,last,addresses:addresses.slice(-20)};
+ const grants=trace.filter(e=>e.op==="get-growth-grant");
+ const growthEvents=trace.filter(e=>e.op==="pc3-get-granted-growth");
+ const growthUses=trace.filter(e=>e.op==="get-growth-use");
+ const growth={grants,uses:growthUses.length,added:growthEvents.reduce((n,e)=>n+e.actions.filter(a=>a.op==="createRelation").length,0)};
+ const summary={growth,stage:stages[2],stageEntries,sourceHash:hash(JSON.stringify(source)),rows:230,imported:{N:n,P:p},setupMs,executionMs,peakRSSKiB,traceEvents:trace.length,committedEvents:run.committedTrace.length,diagnostic:run.diagnostic,accounting,backend:run.backendAccounting,ops,last,addresses:addresses.slice(-20)};
  if(run.diagnostic!==null){
    assert.strictEqual(run.session,input);assert.equal(digest(run.session),before);assert.deepEqual(run.committedTrace,[]);
    assert.equal(run.backendAccounting.beforeCommit.openSavepoints,0);
@@ -72,6 +77,28 @@ try{
    assert.equal(Object.keys(TotalValues).length,6);
    assert.equal(FullReport.length,1002);
    assert.equal(Object.hasOwn(full,"ShortReport"),false);
+   assert.equal(grants.length,1);assert.equal(growth.added,770);assert.equal(growth.uses,770);
+   const grant=grants[0];
+   assert.equal(m.relations.get(grant.slot).target.id,grant.owner);
+   const prior=new Map(),initialTargets=new Map(),added=new Map();
+   let admitted=false;
+   for(const event of trace){
+     if(event===grant)admitted=true;
+     for(const a of event.actions??(event.action?[event.action]:[])){
+       if(a.op==="createRelation"&&a.owner?.sort==="N"&&a.owner.id===grant.owner&&a.label?.kind==="index"){
+         if(!admitted){assert.ok(a.label.value<230);prior.set(a.id,a.label.value);initialTargets.set(a.id,a.target);}
+         else{assert.equal(event.op,"pc3-get-granted-growth");assert.ok(a.label.value>=230);added.set(a.id,a.label.value);}
+       }
+       if(prior.has(a.id)&&a.op==="rebindRelation"){
+         assert.equal(admitted,false,"original item binding mutated after grant");
+         initialTargets.set(a.id,a.target);
+       }
+       if(prior.has(a.id)&&a.op==="deleteRelation")assert.fail("original item removed");
+     }
+   }
+   assert.equal(prior.size,230);assert.equal(added.size,770);
+   for(const [id,index] of prior){const p=m.relations.get(id);assert.equal(p.label.value,index);assert.deepEqual(p.target,initialTargets.get(id));}
+   for(const [id,index] of added){const p=m.relations.get(id);assert.equal(p.label.value,index);assert.equal(m.nodes.get(p.target.id).kind,"null");}
    const produced={MeasValues,TotalValues,FullReport};
    const byOwner=new Map();
    for(const [id,p] of m.relations)if(p.owner.sort==="N"&&["key","index"].includes(p.label.kind)){
