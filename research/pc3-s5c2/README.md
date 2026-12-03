@@ -3,3 +3,6 @@ Frozen preparation #61/7378363627; R6 author-accepted merge and postmerge gate #
 
 ## R2 — diagnostic only
 Frozen #61/7379299300. R1 exact rollback after stage2 entered with ITERATOR_UNPROVEN_EFFECT. Repeat with observational hook in temporary copy of the exact runtime blob; report only function and line/column, no raw corpus. Reduced synthetic 2-row witness uses actual pinned stage2 source but is diagnostic only. Full prefix repeats unchanged mathematical rules and resource envelope. No runtime edits or parity assertion from a measured rejection.
+
+## R3 — admission versus semantic reads
+Frozen #61/7379433897. S4 admission-only projection still validates entire JSON and checks root capability. Do not treat descendant validation as semantic read: the caller checks actual path P/N, shape and ownership. Real value projection and all H/iterator write guards unchanged. C01–C03 in reference/indexed; repeat reduced and full native witness. No parity until comparator passes.

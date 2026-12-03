@@ -259,6 +259,10 @@ function projectValue(tx, endpoint, admissionOnly = false) {
   if (isS2Family(tx.profile) && tx.capability?.forbiddenReadN.has(endpoint.id))
     reject("ITERATOR_UNPROVEN_EFFECT");
   const value = projectStateJSON(tx.state, endpoint);
+  // S4 container admission is not a program read of descendant values.
+  // Full projection still rejects malformed JSON. The caller observes the
+  // selected coordinate/shape and guards the actual root/member bindings.
+  if (admissionOnly) return value;
   const outgoing = tx.backend?null:new Map();
   if(outgoing)for (const [id, relation] of tx.state.mo.relations) {
     if (relation.owner.sort !== "N" ||
