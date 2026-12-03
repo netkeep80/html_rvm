@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { executeMO, Role, P } from "../src/mo-core.js";
 import { projectPlainJSON } from "../src/mo-json.js";
 import { createFrame, validateE1State } from "../research/pc1/e1-witness.mjs";
@@ -253,4 +254,62 @@ test("PC3-S4 HB10 late failure rolls back local structural effects",()=>{
   const result=rollback(session,executePC3S4,"GLOBAL_NOT_FOUND");
   assert.ok(result.attemptedTrace.some(e=>e.op==="pc3-erase"&&e.status==="OK"));
   assert.ok(result.attemptedTrace.some(e=>e.op==="pc3-union"&&e.status==="OK"));
+});
+
+const historical=JSON.parse(readFileSync(new URL("../research/pc3-s4/fixture.json",import.meta.url),"utf8"));
+test("PC3-S4 E01 exact historical generated EXEC subtree",()=>{
+  const session=createPC3S3Session(JSON.stringify(historical.source),{rawSource:true,rawRegistry:{"#":JSON.stringify(historical.registry["#"])}});
+  const result=run(session);
+  liveFrames(session,result);
+  assert.deepEqual(result.result,historical.expected);
+  const mo=result.session.state.mo;
+  const calls=result.committedTrace.filter(e=>e.op==="exec-address"&&e.address==="$rel/func");
+  assert.equal(calls.length,historical.generated.length);
+  assert.equal(new Set(calls.map(e=>e.slot)).size,calls.length);
+  const actual=calls.map(e=>projectPlainJSON(mo,mo.relations.get(e.slot).target));
+  assert.deepEqual(actual,historical.generated.map(e=>e.model));
+  assert.deepEqual(result.result.body[0],historical.generated.map(e=>e.result));
+  assert.deepEqual(projectPlainJSON(mo,session.sourceRoot),historical.source);
+  assert.deepEqual(projectPlainJSON(mo,mo.relations.get(result.session.namespace.get("#")).target),historical.registry["#"]);
+});
+const installModel={$obj:ref("$ent/M"),$rel:"=",$sub:ref("$ent/S/func")};
+test("PC3-S4 E02 modify live controller and execute again",()=>{
+  const source={S:{func:null},M:{$obj:7,$rel:"="},$rel:[installModel,"$ent/S/func",
+    {$obj:"json/null",$rel:"=",$sub:ref("$ent/S/func/$rel")},ref("$ent/S/func")]};
+  const session=createPC3S3Session(source);
+  const result=run(session);
+  liveFrames(session,result);
+  assert.equal(result.result,null);
+  const trace=result.committedTrace,mo=result.session.state.mo;
+  const first=trace.find(e=>e.op==="exec-address"&&e.address==="$ent/S/func");
+  const second=trace.find(e=>e.op==="exec-ref"&&e.address==="$ent/S/func");
+  assert.equal(first.slot,second.slot);
+  const func=mo.relations.get(first.slot).target;
+  const [objId]=lookup(mo,func,"$obj");
+  const [controller,rel]=lookup(mo,func,"$rel");
+  assert.ok(trace.some(e=>e.op==="copy"&&e.O===objId&&e.S===result.resultSlot.id&&e.status==="OK"));
+  const birth=trace.flatMap(e=>e.actions??[]).find(a=>a.op==="createRelation"&&a.id===controller);
+  assert.notDeepEqual(birth.target,rel.target);
+  assert.ok(trace.some(e=>e.action?.op==="rebindRelation"&&e.action.id===controller));
+  assert.deepEqual(projectPlainJSON(mo,func),{$obj:7,$rel:"json/null"});
+});
+test("PC3-S4 E03 generated exact reference remains distinct from string data",()=>{
+  const source={D:42,S:{func:null},M:{$obj:ref("$ent/D"),$rel:"="},$rel:[installModel,"$ent/S/func"]};
+  const session=createPC3S3Session(JSON.stringify(source),{rawSource:true});
+  const result=run(session);
+  liveFrames(session,result);
+  assert.equal(result.result,42);
+  assert.equal(result.session.numericTags.get(result.session.state.mo.relations.get(result.resultSlot.id).target.id),"unsigned");
+  const slot=result.committedTrace.find(e=>e.op==="exec-address"&&e.address==="$ent/S/func").slot;
+  assert.deepEqual(projectPlainJSON(result.session.state.mo,result.session.state.mo.relations.get(slot).target),source.M);
+});
+test("PC3-S4 E04 generated unknown controller rollback",()=>{
+  const session=createPC3S3Session({S:{func:null},M:{$obj:7,$rel:"missing-controller"},$rel:[installModel,"$ent/S/func"]});
+  const result=rollback(session,executePC3S4,"GLOBAL_NOT_FOUND");
+  assert.ok(result.attemptedTrace.some(e=>e.op==="exec-address"&&e.address==="$ent/S/func"));
+});
+test("PC3-S4 E05 generated self-address cycle rollback",()=>{
+  const session=createPC3S3Session({S:{func:null},M:"$ent/S/func",$rel:[installModel,"$ent/S/func"]});
+  const result=rollback(session,executePC3S4,"EXECUTION_FUEL_EXHAUSTED");
+  assert.ok(result.attemptedTrace.some(e=>e.op==="execution-fuel"&&e.status==="REJECT"));
 });
