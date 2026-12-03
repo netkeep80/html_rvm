@@ -19,3 +19,9 @@ relations:
     target: { kind: artifact, path: "research/pc3-s5c2/compare-stage.mjs" }
   - predicates: [ verified_by ]
     target: { kind: artifact, path: ".github/workflows/pc3-s5c2.yml" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s5c2/diagnose.sh" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s5c2/instrument-reject.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s5c2/reduced-diagnostic.mjs" }

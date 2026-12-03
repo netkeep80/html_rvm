@@ -42,7 +42,7 @@ jobs:
           umask 077
           W="$(mktemp -d)"
           trap 'rm -rf "$W"' EXIT
-          node --expose-gc --max-old-space-size=4096 research/pc3-s5c2/deadline-stage.mjs '.pc3/legacy/modules/console/test/#.json' .pc3/legacy/modules/console/test/performance.json "$W/new-stage.json" 600000
+          bash research/pc3-s5c2/diagnose.sh '.pc3/legacy/modules/console/test/#.json' .pc3/legacy/modules/console/test/performance.json "$W/new-stage.json" 600000
           if test -s "$W/new-stage.json"; then
             bash research/pc3-s5c2/old-stage.sh .pc3/legacy "$W/old-stage.json"
             node research/pc3-s5c2/compare-stage.mjs "$W/old-stage.json" "$W/new-stage.json"
