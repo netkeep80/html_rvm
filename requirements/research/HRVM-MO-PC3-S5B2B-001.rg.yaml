@@ -1,0 +1,27 @@
+format: repo-guard/requirement-v1
+id: HRVM-MO-PC3-S5B2B-001
+normative: "### HRVM-MO-PC3-S5B2B-001 — PC3 S5B2b MUST execute the unchanged S4 semantics through an explicitly admitted indexed backend, preserve exact retained-baseline liveness, canonical probe order, joint rollback and isolated side metadata, and match the accepted S4 result, state and traces under pinned differential witnesses. No fallback or resource-limit expansion."
+lifecycle: { accepted: false, current: false, published: false }
+relations:
+  - predicates: [ derives_from ]
+    target: { kind: requirement, id: HRVM-MO-PC3-S5B2A-001 }
+  - predicates: [ derives_from ]
+    target: { kind: requirement, id: HRVM-MO-PC3-S4-001 }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "src/mo-core.js" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc1/e1-witness.mjs" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc2/a1-contextual-json.mjs" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc3-s5b2b/README.md" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s5b2b/compare.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "tests/pc3-s4.test.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "tests/pc3-s5b2b-baseline.test.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "tests/pc3-s5b2b.test.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: ".github/workflows/pc3-s5b2b.yml" }

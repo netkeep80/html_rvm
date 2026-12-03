@@ -1,0 +1,40 @@
+name: PC3 — S5B2b native indexed execution
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+    branches: [main]
+    paths:
+      - "src/mo-core.js"
+      - "src/mo-json.js"
+      - "research/pc1/e1-witness.mjs"
+      - "research/pc2/a1-contextual-json.mjs"
+      - "research/pc3-s5b2b/**"
+      - "tests/pc3-s4.test.mjs"
+      - "tests/pc3-s5b2b*.test.mjs"
+      - ".github/workflows/pc3-s5b2b.yml"
+permissions:
+  contents: read
+jobs:
+  indexed-execution:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 2c0385987f2bff0ec507edf62b04a55c7ffbac1b
+          path: .pc3/base
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "24"
+      - name: Native exact BASE versus indexed S4 and retained baseline
+        run: |
+          set -euo pipefail
+          test "$(git -C .pc3/base rev-parse HEAD)" = 2c0385987f2bff0ec507edf62b04a55c7ffbac1b
+          test "$(git -C .pc3/base rev-parse HEAD^{tree})" = e91d228c0732f7452ad2bff13000aa1f3791eb7c
+          export PC3_S5B2B_REFERENCE="$PWD/.pc3/base"
+          node --test tests/pc3-s4.test.mjs tests/pc3-s5b2b-baseline.test.mjs tests/pc3-s5b2b.test.mjs
