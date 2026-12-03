@@ -1,0 +1,48 @@
+name: PC3 — S6b2 native text and isolated registry witnesses
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+    branches: [main]
+    paths:
+      - "research/pc2/a1-contextual-json.mjs"
+      - "research/pc3-s6b2/**"
+      - "research/pc3-s5c1/deadline.mjs"
+      - "tests/pc3-s6b2.test.mjs"
+      - ".github/workflows/pc3-s6b2.yml"
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: netkeep80/jsonRVM
+          ref: 9d5f2000aba2c2ece0121f1d6bc84721a8728e7a
+          path: .pc3/legacy
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "24"
+      - name: Native Node and original C++ text/DB observations
+        run: |
+          set -euo pipefail
+          test "$(git -C .pc3/legacy rev-parse HEAD)" = 9d5f2000aba2c2ece0121f1d6bc84721a8728e7a
+          test "$(git -C .pc3/legacy rev-parse HEAD^{tree})" = 38c6093318d4367ccb844961c92af517901e602e
+          test "$(git -C .pc3/legacy hash-object modules/console/test/ToXML.test.json)" = 6c6fe60e5e68a1953ad920982624745bb4675d53
+          test "$(git -C .pc3/legacy hash-object modules/console/test/file_database_test.json)" = b35a6a9f79d7ed3b41bcb0ce500f32c1d9aac092
+          node --test tests/pc3-s6b2.test.mjs
+          export PC3_S6B2_FIXTURES="$PWD/research/pc3-s6b2/fixtures.json"
+          export PC3_S6B2_CORPUS="$PWD/.pc3/legacy/modules/console/test"
+          umask 077
+          export PC3_S6B2_TEMP="$(mktemp -d)"
+          trap 'rm -rf "$PC3_S6B2_TEMP"' EXIT
+          cat research/pc3-s6b2/legacy.inc >> .pc3/legacy/modules/console/test/main.cpp
+          cmake -S .pc3/legacy -B .pc3/build -DCMAKE_BUILD_TYPE=Release -DENABLE_VOCABULARY=OFF
+          cmake --build .pc3/build --target rmvm.test --parallel 2
+          .pc3/build/modules/console/test/rmvm.test '--test-case=PC3 S6b2*'

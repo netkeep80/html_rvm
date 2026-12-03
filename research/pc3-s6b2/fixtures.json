@@ -1,0 +1,455 @@
+{
+  "text": [
+    {
+      "id": "T01",
+      "source": {
+        "$obj": {
+          "$obj": "text",
+          "$rel": "="
+        },
+        "$rel": "tag",
+        "$sub": {
+          "<>": "a"
+        }
+      },
+      "result": "<a>text</a>",
+      "old": "OK"
+    },
+    {
+      "id": "T02",
+      "source": [
+        {
+          "$obj": "prefix",
+          "$rel": "="
+        },
+        {
+          "$obj": {
+            "$obj": "text",
+            "$rel": "="
+          },
+          "$rel": "tag",
+          "$sub": {
+            "<>": "a"
+          }
+        }
+      ],
+      "result": "prefix<a>text</a>",
+      "old": "OK"
+    },
+    {
+      "id": "T03",
+      "source": [
+        {
+          "$obj": {
+            "$obj": "x",
+            "$rel": "="
+          },
+          "$rel": "xml",
+          "$sub": {
+            "<>": "a"
+          }
+        },
+        {
+          "$obj": {
+            "$obj": "y",
+            "$rel": "="
+          },
+          "$rel": "xml",
+          "$sub": {
+            "<>": "b"
+          }
+        }
+      ],
+      "result": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><a>x</a><b>y</b>",
+      "old": "OK"
+    },
+    {
+      "id": "T04",
+      "source": {
+        "$obj": {
+          "$obj": null,
+          "$rel": "="
+        },
+        "$rel": "tag",
+        "$sub": {
+          "<>": "n"
+        }
+      },
+      "result": "<n>null</n>",
+      "old": "OK"
+    },
+    {
+      "id": "T05",
+      "source": {
+        "$obj": {
+          "$obj": {
+            "b": 2,
+            "a": [
+              true,
+              1
+            ]
+          },
+          "$rel": "="
+        },
+        "$rel": "tag",
+        "$sub": {
+          "<>": "a",
+          "z": "v",
+          "a": 3
+        }
+      },
+      "result": "<a a=3 z=\"v\">{\"a\":[true,1],\"b\":2}</a>",
+      "old": "OK"
+    },
+    {
+      "id": "T06",
+      "source": {
+        "$obj": [
+          {
+            "$obj": {
+              "$obj": {
+                "$ref": "$ent/value"
+              },
+              "$rel": "="
+            },
+            "$rel": "tag",
+            "$sub": {
+              "<>": "inner"
+            }
+          }
+        ],
+        "$rel": "xml",
+        "$sub": {
+          "<>": "root"
+        },
+        "value": "sample"
+      },
+      "result": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><root><inner>sample</inner></root>",
+      "old": "OK"
+    },
+    {
+      "id": "T07",
+      "source": {
+        "$obj": [
+          {
+            "$obj": [
+              1,
+              2
+            ],
+            "$rel": "foreachobj",
+            "$sub": {
+              "$obj": {
+                "$obj": {
+                  "$ref": "$obj"
+                },
+                "$rel": "="
+              },
+              "$rel": "tag",
+              "$sub": {
+                "<>": "i"
+              }
+            }
+          },
+          {
+            "$obj": "",
+            "$rel": "string/join"
+          }
+        ],
+        "$rel": "tag",
+        "$sub": {
+          "<>": "items"
+        }
+      },
+      "result": "<items><i>1</i><i>2</i></items>",
+      "old": "OK"
+    },
+    {
+      "id": "T08",
+      "source": {
+        "$obj": {
+          "$obj": "a&b",
+          "$rel": "="
+        },
+        "$rel": "tag",
+        "$sub": {
+          "<>": "raw"
+        }
+      },
+      "result": "<raw>a&b</raw>",
+      "old": "OK",
+      "note": "raw text constructor, not XML validation"
+    },
+    {
+      "id": "T09",
+      "source": {
+        "$obj": {
+          "$obj": "x",
+          "$rel": "="
+        },
+        "$rel": "tag",
+        "$sub": null
+      },
+      "diagnostic": "S6B_TAG_DESCRIPTOR",
+      "old": "THROW"
+    },
+    {
+      "id": "T10",
+      "source": {
+        "$obj": {
+          "$obj": "x",
+          "$rel": "="
+        },
+        "$rel": "tag",
+        "$sub": {
+          "<>": 1
+        }
+      },
+      "diagnostic": "S6B_TAG_DESCRIPTOR",
+      "old": "THROW"
+    },
+    {
+      "id": "T11",
+      "source": {
+        "$obj": {
+          "$obj": "x",
+          "$rel": "="
+        },
+        "$rel": "tag",
+        "$sub": {
+          "<>": "bad name"
+        }
+      },
+      "diagnostic": "S6B_TAG_DESCRIPTOR",
+      "old": "NOT_RUN"
+    },
+    {
+      "id": "T12",
+      "source": {
+        "$obj": "missing-controller",
+        "$rel": "tag",
+        "$sub": {
+          "<>": "x"
+        }
+      },
+      "diagnostic": "GLOBAL_NOT_FOUND",
+      "old": "THROW"
+    },
+    {
+      "id": "T13",
+      "source": {
+        "$rel/a": {
+          "$obj": {
+            "$obj": "x",
+            "$rel": "="
+          },
+          "$rel": "tag",
+          "$sub": {
+            "<>": "x"
+          }
+        },
+        "$rel/b": 1
+      },
+      "diagnostic": "S6B_H_UNPROVEN_EFFECT",
+      "old": "NOT_RUN"
+    },
+    {
+      "id": "T14",
+      "source": {
+        "$obj": [
+          1
+        ],
+        "$rel": "foreachobj",
+        "$sub": {
+          "$obj": {
+            "$obj": 2,
+            "$rel": "=",
+            "$sub": {
+              "$ref": "$ent/value"
+            }
+          },
+          "$rel": "tag",
+          "$sub": {
+            "<>": "x"
+          }
+        },
+        "value": 1
+      },
+      "diagnostic": "ITERATOR_FOREIGN_WRITE",
+      "old": "NOT_RUN"
+    },
+    {
+      "id": "T15",
+      "source": {
+        "$obj": [
+          {
+            "$obj": "x",
+            "$rel": "print"
+          },
+          {
+            "$obj": "y",
+            "$rel": "="
+          }
+        ],
+        "$rel": "tag",
+        "$sub": {
+          "<>": "x"
+        }
+      },
+      "result": "<x>y</x>",
+      "prints": [
+        "x"
+      ],
+      "old": "OK"
+    },
+    {
+      "id": "T16",
+      "source": [
+        {
+          "$obj": {
+            "$obj": "x",
+            "$rel": "="
+          },
+          "$rel": "tag",
+          "$sub": {
+            "<>": "a"
+          }
+        },
+        "missing-controller"
+      ],
+      "diagnostic": "GLOBAL_NOT_FOUND",
+      "old": "THROW"
+    },
+    {
+      "id": "T17",
+      "rawSource": "{\"$obj\":{\"$obj\":7.0,\"$rel\":\"=\"},\"$rel\":\"tag\",\"$sub\":{\"<>\":\"n\"}}",
+      "result": "<n>7.0</n>",
+      "old": "OK"
+    },
+    {
+      "id": "T18",
+      "rawSource": "{\"$obj\":{\"$obj\":-0.0,\"$rel\":\"=\"},\"$rel\":\"tag\",\"$sub\":{\"<>\":\"n\"}}",
+      "result": "<n>-0.0</n>",
+      "old": "OK"
+    },
+    {
+      "id": "T19",
+      "source": {
+        "$obj": {
+          "$obj": {
+            "$obj": "x",
+            "$rel": "="
+          },
+          "$rel": "tag",
+          "$sub": {
+            "<>": "inside"
+          }
+        },
+        "$rel": "tag",
+        "$sub": {
+          "<>": "outside"
+        }
+      },
+      "result": "<outside><inside>x</inside></outside>",
+      "old": "OK"
+    },
+    {
+      "id": "T20",
+      "source": {
+        "$obj": [
+          {
+            "$obj": "payload",
+            "$rel": "throw"
+          }
+        ],
+        "$rel": "tag",
+        "$sub": {
+          "<>": "x"
+        }
+      },
+      "diagnostic": "USER_THROW_UNCAUGHT",
+      "old": "THROW"
+    }
+  ],
+  "registry": [
+    {
+      "id": "F01",
+      "source": [
+        {
+          "$obj": {
+            "a": [
+              1,
+              "x"
+            ]
+          },
+          "$rel": "add_entity",
+          "$sub": {
+            "$ref": "$rel/id"
+          }
+        },
+        {
+          "$obj": {
+            "$ref": "pc2-ent-1"
+          },
+          "$rel": "=",
+          "$sub": {
+            "$ref": "$rel/value"
+          }
+        }
+      ],
+      "result": {
+        "id": "pc2-ent-1",
+        "value": {
+          "a": [
+            1,
+            "x"
+          ]
+        }
+      },
+      "registry": {
+        "pc2-ent-1": {
+          "a": [
+            1,
+            "x"
+          ]
+        }
+      }
+    },
+    {
+      "id": "F02",
+      "source": {
+        "$obj": {
+          "x": 2
+        },
+        "$rel": "add_entity"
+      },
+      "initialRegistry": {
+        "pc2-ent-1": {
+          "x": 1
+        }
+      },
+      "result": "pc2-ent-2",
+      "registry": {
+        "pc2-ent-1": {
+          "x": 1
+        },
+        "pc2-ent-2": {
+          "x": 2
+        }
+      }
+    },
+    {
+      "id": "F03",
+      "source": [
+        {
+          "$obj": {
+            "x": 1
+          },
+          "$rel": "add_entity"
+        },
+        "missing-controller"
+      ],
+      "diagnostic": "GLOBAL_NOT_FOUND",
+      "registry": {}
+    }
+  ]
+}
