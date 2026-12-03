@@ -27,13 +27,15 @@ try{
  const setupMs=Math.round(performance.now()-t),before=digest(input);
  if(global.gc)global.gc();
  phase="native indexed stage execution";
- const start=performance.now(),run=executePC3S4(input,{entry:"EXEC",backend:"indexed"});
+ const resourceProfile={fuel:8192,materialization:16384};
+ const start=performance.now(),run=executePC3S4(input,{entry:"EXEC",backend:"indexed",resourceProfile});
  const executionMs=Math.round(performance.now()-start),peakRSSKiB=process.resourceUsage().maxRSS;
  phase="observations";
  assert.equal(digest(input),before);
  const trace=run.attemptedTrace;
  const accounting=trace.findLast(e=>e.op==="execution-accounting");
- assert.equal(accounting.fuelLimit,512);assert.equal(accounting.materializationLimit,4096);
+ assert.equal(accounting.fuelLimit,resourceProfile.fuel);assert.equal(accounting.materializationLimit,resourceProfile.materialization);
+ assert.equal(accounting.fuelUsed,accounting.realFuel+accounting.probeFuel);
  const loads=trace.filter(e=>e.op==="host-load:#:embed");
  assert.equal(loads.length,1);assert.equal(loads[0].status,"OK");
  const n=loads[0].actions.filter(a=>a.op==="createNode").length,p=loads[0].actions.filter(a=>a.op==="createRelation").length;
