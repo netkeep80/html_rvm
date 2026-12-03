@@ -1,0 +1,43 @@
+format: repo-guard/requirement-v1
+id: HRVM-MO-PC3-S6A-001
+normative: "### HRVM-MO-PC3-S6A-001 — PC3 S6a MUST admit monotonic microsecond clock observations only by explicit deadline-worker opt-in, forbid clock reads during H proofs and iterator capabilities, preserve signed numeric metadata and exact rollback, and establish original performance.json functional equivalence against native historical execution, retaining raw differences and requiring explicit author acceptance of any separately demonstrated intentional correction before claiming closure."
+lifecycle: { accepted: false, current: false, published: false }
+relations:
+  - predicates: [ derives_from ]
+    target: { kind: requirement, id: HRVM-MO-PC3-S5C3-001 }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc2/a1-contextual-json.mjs" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc3-s5c1/deadline.mjs" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc3-s6a/README.md" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "tests/pc3-s6a-clock.test.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s6a/instrument-stage.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s6a/instrument-clock.py" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s6a/old-stage.sh" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s6a/diagnose.sh" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s6a/deadline-stage-worker.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s6a/deadline-stage.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s6a/full.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s6a/compare.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: ".github/workflows/pc3-s6a.yml" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s6a/compare-diagnostics.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "tests/pc3-s6a-comparison.test.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s6a/instrument-filename.py" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s6a/filename-legacy.inc" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s6a/filename-evidence.mjs" }

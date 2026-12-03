@@ -1,0 +1,85 @@
+name: PC3 — S6a full historical performance closure
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+    branches: [main]
+    paths:
+      - "src/mo-core.js"
+      - "src/mo-json.js"
+      - "research/pc1/e1-witness.mjs"
+      - "research/pc2/a1-contextual-json.mjs"
+      - "research/pc3-s6a/**"
+      - "tests/pc3-s6a-clock.test.mjs"
+      - "tests/pc3-s6a-comparison.test.mjs"
+      - "research/pc3-s5c1/deadline.mjs"
+      - "research/pc3-oracle-a/**"
+      - ".github/workflows/pc3-s6a.yml"
+permissions:
+  contents: read
+jobs:
+  historical-stage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: netkeep80/jsonRVM
+          ref: 9d5f2000aba2c2ece0121f1d6bc84721a8728e7a
+          path: .pc3/legacy
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "24"
+      - name: Pinned unmodified full performance.json and historical stage/final comparison
+        run: |
+          set -euo pipefail
+          test "$(git -C .pc3/legacy rev-parse HEAD)" = 9d5f2000aba2c2ece0121f1d6bc84721a8728e7a
+          test "$(git -C .pc3/legacy rev-parse HEAD^{tree})" = 38c6093318d4367ccb844961c92af517901e602e
+          test "$(git -C .pc3/legacy hash-object 'modules/console/test/#.json')" = 59e29c60fe8e12f484f2d5da53719c1de5eb3e6a
+          test "$(git -C .pc3/legacy hash-object modules/console/test/performance.json)" = a4d567df6de219db20d6e71739e2218292bcd097
+          node --test tests/pc3-s6a-clock.test.mjs tests/pc3-s6a-comparison.test.mjs
+          umask 077
+          ROOT="$PWD"
+          W="$(mktemp -d)"
+          trap 'rm -rf "$W"' EXIT
+          mkdir -p "$W/new-corpus" "$W/old"
+          cp -a .pc3/legacy/modules/console/test/. "$W/new-corpus/"
+          python3 research/pc3-oracle-a/fsdiff.py "$W/new-corpus" "$W/fs.json" before
+          (cd "$W/new-corpus"; bash "$ROOT/research/pc3-s6a/diagnose.sh" "$W/new-corpus/#.json" "$W/new-corpus/performance.json" "$W/new.json" 1800000)
+          python3 research/pc3-oracle-a/fsdiff.py "$W/new-corpus" "$W/fs.json" after
+          test -s "$W/new.json"
+          bash research/pc3-s6a/old-stage.sh .pc3/legacy "$W/old"
+          node research/pc3-s6a/filename-evidence.mjs "$W/old" "$W/new.json" "$W/new-corpus/#.json"
+          node research/pc3-s6a/compare.mjs "$W/old" "$W/new.json" "$W/fs-delta.json" "$W/new-corpus/#.json"
+  filename-lifetime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: netkeep80/jsonRVM
+          ref: 9d5f2000aba2c2ece0121f1d6bc84721a8728e7a
+          path: .pc3/legacy
+          persist-credentials: false
+      - name: Pinned C++ filename H lifetime and pre-sized causal control
+        run: |
+          set -euo pipefail
+          test "$(git -C .pc3/legacy rev-parse HEAD)" = 9d5f2000aba2c2ece0121f1d6bc84721a8728e7a
+          test "$(git -C .pc3/legacy rev-parse HEAD^{tree})" = 38c6093318d4367ccb844961c92af517901e602e
+          test "$(git -C .pc3/legacy hash-object 'modules/console/test/#.json')" = 59e29c60fe8e12f484f2d5da53719c1de5eb3e6a
+          W="$(mktemp -d)"
+          trap 'rm -rf "$W"' EXIT
+          cp -a .pc3/legacy "$W/legacy"
+          python3 research/pc3-s6a/instrument-filename.py "$W/legacy"
+          cat research/pc3-s6a/filename-legacy.inc >> "$W/legacy/modules/console/test/main.cpp"
+          cmake -S "$W/legacy" -B "$W/build" -DCMAKE_BUILD_TYPE=Release -DENABLE_VOCABULARY=OFF
+          cmake --build "$W/build" --target rmvm.test --parallel 2
+          PC3_S6A_CORPUS="$PWD/.pc3/legacy/modules/console/test/#.json" "$W/build/modules/console/test/rmvm.test" '--test-case=PC3 S6a filename H lifetime witness'
