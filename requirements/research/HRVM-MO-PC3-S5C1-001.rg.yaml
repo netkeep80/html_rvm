@@ -19,3 +19,15 @@ relations:
     target: { kind: artifact, path: "research/pc3-s5c1/old-stage.sh" }
   - predicates: [ verified_by ]
     target: { kind: artifact, path: "research/pc3-s5c1/compare-stage.mjs" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc3-s5c1/deadline.mjs" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc3-s5c1/execution-worker.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s5c1/deadline-stage.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s5c1/deadline-stage-worker.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "tests/pc3-s5c1-deadline.test.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "tests/fixtures/pc3-deadline-spin.mjs" }

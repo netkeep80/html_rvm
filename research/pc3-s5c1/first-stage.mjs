@@ -4,7 +4,7 @@ import {readFileSync,writeFileSync} from "node:fs";
 import {projectPlainJSONIndexed} from "../../src/mo-json.js";
 import {createHash} from "node:crypto";
 import {performance} from "node:perf_hooks";
-import {createPC3S3Session,executePC3S4} from "../pc2/a1-contextual-json.mjs";
+import {createPC3S3Session,executePC3S4,executePC3S4DeadlineCore} from "../pc2/a1-contextual-json.mjs";
 const hash=s=>createHash("sha256").update(s).digest("hex");
 function digest(s){
  const h=createHash("sha256"),add=v=>h.update(JSON.stringify(v)+"\n");
@@ -29,13 +29,14 @@ try{
  if(global.gc)global.gc();
  phase="native indexed stage execution";
  const resourceProfile={fuel:1048576,materialization:262144};
- const start=performance.now(),run=executePC3S4(input,{entry:"EXEC",backend:"indexed",resourceProfile});
+ const timed=process.argv.includes("--deadline-core");
+ const start=performance.now(),run=timed?executePC3S4DeadlineCore(input,{materialization:resourceProfile.materialization,countOperations:true}):executePC3S4(input,{entry:"EXEC",backend:"indexed",resourceProfile});
  const executionMs=Math.round(performance.now()-start),peakRSSKiB=process.resourceUsage().maxRSS;
  phase="observations";
  assert.equal(digest(input),before);
  const trace=run.attemptedTrace;
  const accounting=trace.findLast(e=>e.op==="execution-accounting");
- assert.equal(accounting.fuelLimit,resourceProfile.fuel);assert.equal(accounting.materializationLimit,resourceProfile.materialization);
+ assert.equal(accounting.fuelLimit,timed?null:resourceProfile.fuel);assert.equal(accounting.materializationLimit,resourceProfile.materialization);
  assert.equal(accounting.fuelUsed,accounting.realFuel+accounting.probeFuel);
  const loads=trace.filter(e=>e.op==="host-load:#:embed");
  assert.equal(loads.length,1);assert.equal(loads[0].status,"OK");

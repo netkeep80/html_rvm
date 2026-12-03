@@ -189,6 +189,7 @@ function beginTransaction(session, { profile = EXEC_PROFILE_A1, backend = "refer
     ...(profile === EXEC_PROFILE_PC3_S4 ? {shapeDependencies:[]} : {})
   };
   if (isA2Family(profile)) tx.executionBudget = { remaining: resources.fuel, limit:resources.fuel,
+    ...(resources.timed ? {timed:true,countOperations:resources.countOperations,operations:0} : {}),
     ...(profile === EXEC_PROFILE_PC3_S4 ? {probeFuel:0,probeMaterialized:0} : {}) };
   else tx.executionFuel = DEFAULT_EXECUTION_FUEL;
   if (isPC3(profile)){tx.materializationLimit=resources.materialization;tx.materializationRemaining=resources.materialization;}
@@ -1667,6 +1668,11 @@ function executePreparedBranch(tx, frameId, prepared) {
 }
 
 function consumeExecutionFuel(tx, frameId, slot) {
+  const budget=tx.executionBudget;
+  if(budget?.timed){
+    if(budget.countOperations){budget.operations++;if(tx.isProbe)budget.probeFuel++;}
+    return;
+  }
   const remaining = tx.executionBudget ? tx.executionBudget.remaining : tx.executionFuel;
   if (!Number.isInteger(remaining) || remaining <= 0) {
     record(tx, {
@@ -2251,18 +2257,25 @@ export function executePC3S4(session, {entry, growthGrant,backend="reference",re
   return executeA2Family(session, entry, EXEC_PROFILE_PC3_S4, growthGrant,backend,resourceProfile);
 }
 
+// Internal entry for the isolated deadline worker. Do not call synchronously
+// from a host that needs cancellation. No operation-count rejection.
+export function executePC3S4DeadlineCore(session,{growthGrant,materialization=4096,countOperations=false}={}){
+  if(!Number.isSafeInteger(materialization)||materialization<1||materialization>MAX_S5C_MATERIALIZATION||typeof countOperations!=="boolean")
+    return {session,result:null,resultSlot:null,hostFrame:null,diagnostic:"INVALID_RESOURCE_PROFILE",attemptedTrace:[],committedTrace:[]};
+  return executeA2Family(session,"EXEC",EXEC_PROFILE_PC3_S4,growthGrant,"indexed",undefined,{fuel:null,materialization,timed:true,countOperations});
+}
+
 function recordS4Accounting(tx,status) {
   if(tx.profile!==EXEC_PROFILE_PC3_S4)return;
   const budget=tx.executionBudget;
   record(tx,{op:"execution-accounting",status,
-    fuelLimit:budget.limit,fuelUsed:budget.limit-budget.remaining,
-    probeFuel:budget.probeFuel,realFuel:budget.limit-budget.remaining-budget.probeFuel,
+    ...(budget.timed?{fuelLimit:null,fuelUsed:budget.countOperations?budget.operations:null,probeFuel:budget.countOperations?budget.probeFuel:null,realFuel:budget.countOperations?budget.operations-budget.probeFuel:null}:{fuelLimit:budget.limit,fuelUsed:budget.limit-budget.remaining,probeFuel:budget.probeFuel,realFuel:budget.limit-budget.remaining-budget.probeFuel}),
     materializationLimit:tx.materializationLimit,
     materialized:tx.materializationLimit-tx.materializationRemaining,
     probeMaterialized:budget.probeMaterialized});
 }
 
-function executeA2Family(session, entry, profile, growthGrant,backend="reference",resourceProfile) {
+function executeA2Family(session, entry, profile, growthGrant,backend="reference",resourceProfile,deadlineResources) {
   if(backend!=="reference"&&backend!=="indexed"){
     return {session,result:null,resultSlot:null,hostFrame:null,diagnostic:"INVALID_EXECUTION_BACKEND",attemptedTrace:[],committedTrace:[]};
   }
@@ -2278,7 +2291,7 @@ function executeA2Family(session, entry, profile, growthGrant,backend="reference
     };
   }
 
-  const resources=admitResourceProfile(resourceProfile,backend);
+  const resources=deadlineResources??admitResourceProfile(resourceProfile,backend);
   if(!resources)return {session,result:null,resultSlot:null,hostFrame:null,diagnostic:"INVALID_RESOURCE_PROFILE",attemptedTrace:[],committedTrace:[]};
   const tx = beginTransaction(session, { profile,backend,resources });
   try {
