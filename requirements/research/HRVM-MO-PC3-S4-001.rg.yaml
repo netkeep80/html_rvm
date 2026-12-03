@@ -9,6 +9,8 @@ relations:
     target: { kind: requirement, id: HRVM-MO-PC3-ORACLE-A-001 }
   - predicates: [ implemented_by ]
     target: { kind: artifact, path: "research/pc2/a1-contextual-json.mjs" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc3-s4/README.md" }
   - predicates: [ verified_by ]
     target: { kind: artifact, path: "tests/pc3-s4.test.mjs" }
   - predicates: [ verified_by ]
