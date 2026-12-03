@@ -1,6 +1,6 @@
 import {
   JSON_NODE_KINDS, N, P, Key, Index, cloneJSON, reject, normalizeEndpoint, sameEndpoint,
-  normalizeNode, validateMOState, cloneMOState, createMOState, executeMO, executeMOAtomically, identityPersistence, sameLabel, jsonEqual
+  normalizeNode, validateMOState, cloneMOState, createMOState, executeMO, executeMOAtomically, executeMOCreationBatch, identityPersistence, sameLabel, jsonEqual
 } from "./mo-core.js";
 
 function outgoingStructural(state, nodeId) {
@@ -13,17 +13,33 @@ function outgoingStructural(state, nodeId) {
   return out;
 }
 
+// Both observation modes use the same recursive visitor and diagnostic order.
+// Indexing is temporary and preserves the original relation iteration order.
 export function projectPlainJSON(state, root = state.roots[0]) {
+  return projectPlainJSONImpl(state,root,false);
+}
+export function projectPlainJSONIndexed(state, root = state.roots[0]) {
+  return projectPlainJSONImpl(state,root,true);
+}
+function projectPlainJSONImpl(state, root, indexed) {
   validateMOState(state);
   if (!root) reject("JSON_ROOT_REQUIRED");
   root = normalizeEndpoint(root);
   if (root.sort !== "N" || !state.nodes.has(root.id)) reject("JSON_ROOT_NOT_NODE");
   const active = new Set();
+  const byOwner = indexed ? new Map() : null;
+  if (byOwner) {
+    for (const [id,r] of state.relations) {
+      if (r.owner.sort!=="N" || (r.label.kind!=="key"&&r.label.kind!=="index")) continue;
+      if (!byOwner.has(r.owner.id)) byOwner.set(r.owner.id,[]);
+      byOwner.get(r.owner.id).push([id,r]);
+    }
+  }
   function visit(nodeId) {
     if (active.has(nodeId)) reject("JSON_CYCLE");
     const node = state.nodes.get(nodeId);
     if (!node || !JSON_NODE_KINDS.has(node.kind)) reject("JSON_UNSUPPORTED_NODE");
-    const outgoing = outgoingStructural(state, nodeId);
+    const outgoing = byOwner ? (byOwner.get(nodeId) ?? []) : outgoingStructural(state, nodeId);
     if (node.kind === "null" || node.kind === "boolean" || node.kind === "number" || node.kind === "string") {
       if (outgoing.length) reject("JSON_SCALAR_HAS_MEMBERS");
       return cloneJSON(node.payload);
@@ -130,6 +146,18 @@ export function embedPlainJSON(value, { allocator = new SequentialMOAllocator() 
   const transition = executeMOAtomically(state, plan.actions);
   if (transition.outcome.status !== "OK") reject("JSON_EMBED_FAILED", transition.outcome.diagnostic);
   return { state: transition.state, root: N(plan.rootId), trace: transition.trace };
+}
+
+// Same action planner and allocator as embedPlainJSON; the only difference
+// is the explicitly compact creation receipt. No oracle fallback.
+export function embedPlainJSONCompact(value, {allocator=new SequentialMOAllocator()}={}) {
+  const state=createMOState();
+  const plan=elaborateJSONSubtree(value,state,allocator);
+  plan.actions.push({op:"setRoots",roots:[N(plan.rootId)]});
+  const transition=executeMOCreationBatch(state,plan.actions);
+  if (transition.admission!=="ADMITTED" || transition.outcome.status!=="OK")
+    reject("JSON_EMBED_FAILED",transition.outcome?.diagnostic ?? "OUT_OF_SCOPE");
+  return {state:transition.state,root:N(plan.rootId),receipt:transition.receipt};
 }
 
 function structuralReachable(state, root) {

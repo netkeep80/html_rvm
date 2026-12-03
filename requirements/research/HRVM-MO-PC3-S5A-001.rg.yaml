@@ -1,0 +1,21 @@
+format: repo-guard/requirement-v1
+id: HRVM-MO-PC3-S5A-001
+normative: "### HRVM-MO-PC3-S5A-001 — PC3 S5A MUST preserve R0 creation semantics, exact final identities, used sets and rollback while replacing repeated private-state copies and per-action persistence with an explicit bounded creation-batch receipt; indexed JSON observation MUST preserve the reference projection and diagnostics. Verify bounded R0 differential cases and full pinned corpus import, without claiming historical execution."
+lifecycle: { accepted: false, current: false, published: false }
+relations:
+  - predicates: [ derives_from ]
+    target: { kind: requirement, id: HRVM-MO-PC3-S4-001 }
+  - predicates: [ derives_from ]
+    target: { kind: requirement, id: HRVM-MO-PJ-X2A-001 }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "src/mo-core.js" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "src/mo-json.js" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc3-s5a/README.md" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "tests/pc3-s5a.test.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s5a/full-import.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: ".github/workflows/pc3-s5a.yml" }
