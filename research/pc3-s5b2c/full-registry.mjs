@@ -123,12 +123,17 @@ try{
   phase="P03 warm execution";
   const warmHash=digest(warmInput);gc();
   const wstart=performance.now();let warm=runIndexed(warmInput);const wend=performance.now(),warmRSS=rss();
-  phase="P03 warm verification";
+  phase="P03 warm effects";
   verifyEffects(warm,expectedWarm,slot);verifyNoReload(warm);
+  phase="P03 warm projection";
   checkProjection(warm.session,raw,expected,slot);
+  phase="P03 warm preservation";
   const preserved=verifyWarm(warmInput,warm.session,slot);
+  phase="P03 warm input digest";
   assert.equal(digest(warmInput),warmHash);
+  phase="P03 warm local counts";
   const warmCounts=localCounts(warm);
+  console.log("S5B2c P03 measured counts",JSON.stringify(warmCounts));
   assert.deepEqual(warmCounts,control.warm);
   console.log("S5B2c P03 WARM EXACT",JSON.stringify({preserved,executionMs:ms(wend-wstart),observationMs:ms(performance.now()-wend),
     executionPeakRSSKiB:warmRSS,maxRSSKiB:rss(),traceBytes:Buffer.byteLength(JSON.stringify(warm.attemptedTrace)),
@@ -140,7 +145,8 @@ try{
   phase="P04 rollback verification";
   verifyEffects(rejected,null,slot);verifyNoReload(rejected);assert.strictEqual(rejected.session,fail);
   assert.equal(digest(rejected.session),before);assert.equal(digest(warmInput),warmHash);
-  const rollbackCounts=localCounts(rejected);assert.deepEqual(rollbackCounts,control.rollback);
+  phase="P04 rollback local counts";
+  const rollbackCounts=localCounts(rejected);console.log("S5B2c P04 measured counts",JSON.stringify(rollbackCounts));assert.deepEqual(rollbackCounts,control.rollback);
   console.log("S5B2c P04 ROLLBACK EXACT",JSON.stringify({diagnostic:rejected.diagnostic,committedEvents:0,
     executionMs:ms(fend-fstart),observationMs:ms(performance.now()-fend),executionPeakRSSKiB:failRSS,maxRSSKiB:rss(),
     traceBytes:Buffer.byteLength(JSON.stringify(rejected.attemptedTrace)),traceEvents:rejected.attemptedTrace.length,
@@ -150,6 +156,6 @@ try{
 }catch(e){
   console.error("S5B2c FAILED",JSON.stringify({phase,diagnostic:e?.diagnostic??e?.code??e?.name??"UNKNOWN"}));
   // A sanitized assertion location is sufficient; never log raw values.
-  if(e?.stack)console.error(String(e.stack).split("\\n").filter(l=>l.trim().startsWith("at ")).slice(0,4).join("\\n"));
+  if(e?.stack)console.error(String(e.stack).split("\n").filter(l=>l.trim().startsWith("at ")).slice(0,4).join("\n"));
   process.exitCode=1;
 }
