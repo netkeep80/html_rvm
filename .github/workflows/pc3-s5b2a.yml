@@ -1,0 +1,39 @@
+name: PC3 — S5B2a native E1 transaction
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+    branches: [main]
+    paths:
+      - "src/mo-core.js"
+      - "src/mo-json.js"
+      - "research/pc1/e1-witness.mjs"
+      - "research/pc3-s5b2a/**"
+      - "tests/pc3-s5b2a.test.mjs"
+      - ".github/workflows/pc3-s5b2a.yml"
+permissions:
+  contents: read
+jobs:
+  e1-transaction:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 58d7ec285348758c5a3e58580a9462582e8bf1dc
+          path: .pc3/base
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "24"
+      - name: Native exact BASE differential and scale observations
+        run: |
+          set -euo pipefail
+          test "$(git -C .pc3/base rev-parse HEAD)" = 58d7ec285348758c5a3e58580a9462582e8bf1dc
+          test "$(git -C .pc3/base rev-parse HEAD^{tree})" = 04ad07a1a6a86d8dac448ab9d6979b06be734179
+          export PC3_S5B2A_REFERENCE="$PWD/.pc3/base"
+          node --test tests/pc3-s5b2a.test.mjs
+          node --max-old-space-size=4096 research/pc3-s5b2a/scale.mjs
