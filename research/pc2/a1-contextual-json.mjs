@@ -112,6 +112,7 @@ function canonicalEntryState(state){
 }
 function beginIndexedSession(session){
   const backend=beginE1Transaction(canonicalEntryState(session.state));
+  backend.prepareJSONAdmission();
   return {state:indexedStateView(backend),...copySessionMetadata(session),backend,
     metadataAccounting:{entryCopies:1,probeOverlays:0,probeWrites:0}};
 }
@@ -721,13 +722,17 @@ function pc3Reserve(tx, count) {
 
 function pc3Materialize(tx, slot, label, ancestors = [], getOnly = false) {
   const owner = readRelation(tx, slot).target;
-  // This projection establishes validity/type, not the values of unrelated
-  // children. Capability guards still inspect every traversed relation.
-  const value = projectValue(tx, owner, tx.profile === EXEC_PROFILE_PC3_S4);
-  const array = Array.isArray(value);
+  // Positive-only admission proof; the original value visitor remains
+  // the diagnostic authority for uncertified states and capability reads.
+  const admission=tx.backend&&tx.profile===EXEC_PROFILE_PC3_S4&&!tx.capability
+    ?tx.backend.readJSONAdmission(owner):null;
+  const value=admission?undefined:projectValue(tx,owner,tx.profile===EXEC_PROFILE_PC3_S4);
+  const array=admission?admission.kind==="array":Array.isArray(value);
+  const object=admission?admission.kind==="object":value!==null&&typeof value==="object"&&!array;
+  const length=array?(admission?admission.length:value.length):null;
   observeShape(tx,owner,label);
   if (array) observeShape(tx,owner);
-  if (!array && (value === null || typeof value !== "object")) reject("GET_CONTAINER_REQUIRED");
+  if (!array && !object) reject("GET_CONTAINER_REQUIRED");
   if (array !== (label.kind === "index")) reject("GET_KEY_TYPE");
   const matches = matchingMemberRelations(tx.state, owner, label);
   if (matches.length > 1) reject("AMBIGUOUS_CONTEXT_PATH");
@@ -747,7 +752,7 @@ function pc3Materialize(tx, slot, label, ancestors = [], getOnly = false) {
     pc3UniqueOwner(tx, ancestor, target, true);
   }
   const labels = array
-    ? Array.from({length: label.value + 1 - value.length}, (_, i) => Index(value.length + i))
+    ? Array.from({length: label.value + 1 - length}, (_, i) => Index(length + i))
     : [label];
   pc3Reserve(tx, labels.length);
   const actions = [];
@@ -759,7 +764,7 @@ function pc3Materialize(tx, slot, label, ancestors = [], getOnly = false) {
   }
   applyAtomicMO(tx, actions, grant ? "pc3-get-granted-growth" : "pc3-materialize", grant);
   if (grant) record(tx, {op:"get-growth-use", slot:grant.slot, owner:grant.owner,
-    iterator:grant.iterator, from:value.length, to:label.value, status:"OK"});
+    iterator:grant.iterator, from:length, to:label.value, status:"OK"});
   return member;
 }
 

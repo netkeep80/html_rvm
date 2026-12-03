@@ -1,0 +1,51 @@
+name: PC3 — S5B2c native full registry execution
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+    branches: [main]
+    paths:
+      - "src/mo-core.js"
+      - "src/mo-json.js"
+      - "research/pc1/e1-witness.mjs"
+      - "research/pc2/a1-contextual-json.mjs"
+      - "research/pc3-s5b2c/**"
+      - "tests/pc3-s5b2c.test.mjs"
+      - ".github/workflows/pc3-s5b2c.yml"
+permissions:
+  contents: read
+jobs:
+  full-registry:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 979961a7cec53f834ea3b27aefade915691e765d
+          path: .pc3/base
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: netkeep80/jsonRVM
+          ref: 9d5f2000aba2c2ece0121f1d6bc84721a8728e7a
+          path: .pc3/legacy
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "24"
+      - name: Pinned actual registry cold warm H and rollback
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C .pc3/base rev-parse HEAD)" = 979961a7cec53f834ea3b27aefade915691e765d
+          test "$(git -C .pc3/base rev-parse HEAD^{tree})" = 027fe75733a5ba797dba6a1a762a32adf8afdb36
+          test "$(git -C .pc3/legacy rev-parse HEAD)" = 9d5f2000aba2c2ece0121f1d6bc84721a8728e7a
+          test "$(git -C .pc3/legacy rev-parse HEAD^{tree})" = 38c6093318d4367ccb844961c92af517901e602e
+          test "$(git -C .pc3/legacy hash-object 'modules/console/test/#.json')" = 59e29c60fe8e12f484f2d5da53719c1de5eb3e6a
+          export PC3_S5B2B_REFERENCE="$PWD/.pc3/base"
+          node --check research/pc3-s5b2c/full-registry.mjs
+          node --test tests/pc3-s5b2c.test.mjs tests/pc3-s5b2c-admission.test.mjs
+          node --expose-gc --max-old-space-size=4096 research/pc3-s5b2c/full-registry.mjs '.pc3/legacy/modules/console/test/#.json'
