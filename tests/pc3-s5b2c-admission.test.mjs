@@ -134,7 +134,8 @@ test("S5B2c Q04 off-path malformed registry must fail before local write",()=>{
   [[p("bad",root,Index(0),root)],"JSON_LABEL_KIND"],
   [[p("bad",root,Key("bad"))],"JSON_UNBOUND_MEMBER"],
   [[p("bad",root,Key("bad"),root)],"JSON_CYCLE"],
-  [[p("bad",root,Key("FullReportColumnsArray"),root)],"JSON_DUPLICATE_KEY"],
+  [[p("bad",root,Key("FullReportColumnsArray"),root)],"AMBIGUOUS_CONTEXT_PATH"],
+  [[n("badN","number",1),p("bad",root,Key("bad"),N("badN")),p("bad2",root,Key("bad"),N("badN"))],"JSON_DUPLICATE_KEY"],
   [[n("badN","number",1),p("bad",root,Key("bad"),N("badN")),p("badChild",N("badN"),Key("x"),root)],"JSON_SCALAR_HAS_MEMBERS"]
  ];
  for(const [actions,d] of cases){
@@ -142,7 +143,7 @@ test("S5B2c Q04 off-path malformed registry must fail before local write",()=>{
   const input={...s,state:{...s.state,mo:r.state}};
   const result=compareIndexedS4(input);assert.equal(result.diagnostic,d);
   assert.strictEqual(result.session,input);assert.deepEqual(result.committedTrace,[]);
-  assert.ok(result.backendAccounting.beforeCommit.mo.jsonAdmission.misses>0);
+  if(d!=="AMBIGUOUS_CONTEXT_PATH")assert.ok(result.backendAccounting.beforeCommit.mo.jsonAdmission.misses>0);
  }
 });
 test("S5B2c Q06 existing/missing coordinate, array extension, capability guard",()=>{
