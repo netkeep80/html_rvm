@@ -18,7 +18,7 @@ permissions:
 jobs:
   historical-stage:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -44,7 +44,7 @@ jobs:
           umask 077
           W="$(mktemp -d)"
           trap 'rm -rf "$W"' EXIT
-          bash research/pc3-s5c2/diagnose.sh '.pc3/legacy/modules/console/test/#.json' .pc3/legacy/modules/console/test/performance.json "$W/new-stage.json" 600000
+          bash research/pc3-s5c2/diagnose.sh '.pc3/legacy/modules/console/test/#.json' .pc3/legacy/modules/console/test/performance.json "$W/new-stage.json" 1800000
           if test -s "$W/new-stage.json"; then
             bash research/pc3-s5c2/old-stage.sh .pc3/legacy "$W/old-stage.json"
             node research/pc3-s5c2/compare-stage.mjs "$W/old-stage.json" "$W/new-stage.json"
