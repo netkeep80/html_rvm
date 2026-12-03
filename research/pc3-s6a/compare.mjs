@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {createHash} from "node:crypto";
+import {compareValues,safePath} from "./compare-diagnostics.mjs";
 const [oldDir,newFile,newFs]=process.argv.slice(2);
 const read=p=>JSON.parse(readFileSync(p,"utf8"));
 function durationCheck(result,times){
@@ -38,34 +39,30 @@ function compare(oldPath,newPath,final=false){
    assert.deepEqual(read(oldPath).db,[["get","performance","attempt"],["get","performance","ok"],["get","#","attempt"],["get","#","ok"]]);
    assert.deepEqual(actual.loads,[["performance","OK"],["#","OK"]]);
  }else assert.equal(actual.stage,parsed.stage);
- let compared=0,valueMismatch=0,typeMismatch=0,ambiguous=0;
- function check(a,b,path=[]){
-   compared++;
-   if(typeof a!==typeof b||Array.isArray(a)!==Array.isArray(b)||(a===null)!==(b===null)){valueMismatch++;return;}
-   if(a&&typeof a==="object"){
-     const ka=Object.keys(a).sort(),kb=Object.keys(b).sort();
-     if(JSON.stringify(ka)!==JSON.stringify(kb)){valueMismatch++;return;}
-     for(const k of ka)check(a[k],b[k],[...path,Array.isArray(a)?Number(k):k]);
-   }else if(a!==b)valueMismatch++;
- }
- check(expected,observed);
+ const {compared,valueMismatch,mismatches}=compareValues(expected,observed);
+ let typeMismatch=0,ambiguous=0;const typeMismatches=[];
+ const typeFail=(k,t,v)=>{typeMismatch++;if(typeMismatches.length<20)typeMismatches.push({path:safePath(JSON.parse(k)),oldTag:t??null,newTag:v??null});};
  for(const [k,t] of oldTags){
    const v=newTags.get(k);
-   if(t==="integer-nonnegative"){ambiguous++;if(v!=="signed"&&v!=="unsigned")typeMismatch++;}
-   else if(v!==t)typeMismatch++;
+   if(t==="integer-nonnegative"){ambiguous++;if(v!=="signed"&&v!=="unsigned")typeFail(k,t,v);}
+   else if(v!==t)typeFail(k,t,v);
  }
- for(const k of newTags.keys())if(!oldTags.has(k))typeMismatch++;
+ for(const k of newTags.keys())if(!oldTags.has(k))typeFail(k,null,newTags.get(k));
  console.log("S6a COMPARISON",JSON.stringify({scope:final?"final":parsed.stage,compared,valueMismatch,typeMismatch,oldNumericPaths:oldTags.size,newNumericPaths:newTags.size,nonnegativeIntegerAmbiguity:ambiguous,oldSha256:createHash("sha256").update(raw).digest("hex")}));
- assert.equal(valueMismatch,0);assert.equal(typeMismatch,0);
+ if(valueMismatch||typeMismatch)console.log("S6a MISMATCH COORDINATES",JSON.stringify({scope:final?"final":parsed.stage,mismatches,typeMismatches}));
+ return valueMismatch===0&&typeMismatch===0;
 }
 try{
  const stages=["#/CalculateMeanValues","#/CalculateTotalValues","#/PrepareFullReport","#/SaveFullReport2","#/SaveShortReport2"];
  assert.deepEqual(read(join(oldDir,"trace.json")).stages,stages);
  assert.deepEqual(read(newFile).stageEntries,stages);
  assert.deepEqual(read(join(oldDir,"fs-delta.json")),{});assert.deepEqual(read(newFs),{});
- compare(join(oldDir,"stage-4.json"),newFile+".stage-4");
- compare(join(oldDir,"stage-5.json"),newFile+".stage-5");
- compare(join(oldDir,"result.json"),newFile,true);
+ const checks=[["stage-4.json",newFile+".stage-4",false],["stage-5.json",newFile+".stage-5",false],["result.json",newFile,true]];
+ const verdicts=checks.map(([name,file,final])=>{
+   try{return compare(join(oldDir,name),file,final);}
+   catch(e){console.error("S6a SCOPE CHECK FAILED",JSON.stringify({scope:name,diagnostic:e.code??e.name,stack:String(e.stack).split("\n").filter(l=>l.trim().startsWith("at ")).slice(0,4)}));return false;}
+ });
+ assert.ok(verdicts.every(Boolean),"one or more exact comparison scopes failed");
  console.log("S6a FULL PERFORMANCE PARITY EXACT SCOPED; actual duration validated separately; final filesystem delta only");
 }catch(e){
  console.error("S6a COMPARISON FAILED",JSON.stringify({diagnostic:e.code??e.name,stack:String(e.stack).split("\n").filter(l=>l.trim().startsWith("at ")).slice(0,4)}));
