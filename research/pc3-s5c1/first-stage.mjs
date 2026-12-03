@@ -27,7 +27,7 @@ try{
  const setupMs=Math.round(performance.now()-t),before=digest(input);
  if(global.gc)global.gc();
  phase="native indexed stage execution";
- const resourceProfile={fuel:65536,materialization:65536};
+ const resourceProfile={fuel:524288,materialization:262144};
  const start=performance.now(),run=executePC3S4(input,{entry:"EXEC",backend:"indexed",resourceProfile});
  const executionMs=Math.round(performance.now()-start),peakRSSKiB=process.resourceUsage().maxRSS;
  phase="observations";
