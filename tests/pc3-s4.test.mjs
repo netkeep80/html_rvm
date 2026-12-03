@@ -197,3 +197,60 @@ test("PC3-S4 G10 bounded materialization",()=>{
   const f=growthFixture(growSource([4096]));
   growthRollback(f,"MATERIALIZATION_LIMIT");
 });
+
+function hSuccess(source,expected) {
+  const session=createPC3S3Session(source);
+  const result=run(session);
+  liveFrames(session,result);
+  assert.deepEqual(result.result,expected);
+  assert.ok(result.committedTrace.some(e=>e.op==="H-effect-check"));
+  return result;
+}
+const initH=(initial,branches,tail=[])=>({$rel:[{$obj:initial,$rel:"="},branches,...tail]});
+const forEachModel=(items,body="=")=>({$obj:items,$rel:"foreachobj",$sub:body});
+const whereModel=(items,body="is_number")=>({$obj:items,$rel:"where",$sub:body});
+test("PC3-S4 HB01 nested H fresh identities",()=>{
+  hSuccess(hSource({"$rel/a":{"$rel/x":1,"$rel/y":2},"$rel/b":{"$rel/x":3,"$rel/y":4}}),
+    {a:{x:1,y:2},b:{x:3,y:4}});
+});
+test("PC3-S4 HB02 independent foreach and where",()=>{
+  hSuccess(hSource({"$rel/a":forEachModel([1,2]),"$rel/b":whereModel([1,"x",2])}),{a:[1,2],b:[1,2]});
+});
+test("PC3-S4 HB03 erase local baseline member",()=>{
+  const result=hSuccess(initH({a:{x:1,y:2},b:0},{"$rel/a":{$obj:"x",$rel:"erase"},"$rel/b":3}),{a:{y:2},b:3});
+  const mo=result.session.state.mo;
+  const erased=result.committedTrace.find(e=>e.op==="pc3-erase").action.id;
+  const embed=result.committedTrace.find(e=>e.op==="copy-embed"&&e.actions.some(a=>a.label?.value==="y"));
+  const y=embed.actions.find(a=>a.label?.value==="y");
+  assert.ok(mo.used.P.has(erased));assert.equal(mo.relations.has(erased),false);
+  assert.deepEqual(mo.relations.get(y.id).target,y.target);
+  assert.ok(result.committedTrace.some(e=>e.op==="H-proof"&&e.branches.some(b=>b.shapeWrites.length)));
+});
+test("PC3-S4 HB04 union local baseline array",()=>{
+  const result=hSuccess(initH({a:[1],b:0},{"$rel/a":{$obj:[2,3],$rel:"union"},"$rel/b":4}),{a:[1,2,3],b:4});
+  const initial=result.committedTrace.find(e=>e.op==="copy-embed"&&e.actions.some(a=>a.label?.kind==="index"));
+  const p=initial.actions.find(a=>a.label?.kind==="index"&&a.label.value===0);
+  assert.deepEqual(result.session.state.mo.relations.get(p.id).target,p.target);
+});
+test("PC3-S4 HB05 get creates local missing member",()=>{
+  hSuccess(initH({a:{data:{},out:null},b:0},{"$rel/a":{"$rel/out":{$obj:"k",$rel:"get",$sub:ref("$$rel/a/data")}},"$rel/b":2}),
+    {a:{data:{k:null},out:null},b:2});
+});
+test("PC3-S4 HB06 whole shape read conflicts with local creation",()=>{
+  rejectH(initH({a:{},b:null},{"$rel/a":{"$rel/k":1},"$rel/b":copy("$$rel/a")}),"H_READ_WRITE_CONFLICT");
+});
+test("PC3-S4 HB07 foreign owner mutation rejected",()=>{
+  rejectH(hSource({"$rel/a":{$obj:"k",$rel:"get",$sub:ref("$ent/S")},"$rel/b":2},{S:{}}),"H_UNPROVEN_INTERFERENCE");
+});
+test("PC3-S4 HB08 ALIAS remains unproven",()=>{
+  rejectH(hSource({"$rel/a":{$obj:1,$rel:"ALIAS"},"$rel/b":2}),"H_UNPROVEN_INTERFERENCE");
+});
+test("PC3-S4 HB09 nested where inside foreach in H",()=>{
+  hSuccess(hSource({"$rel/a":forEachModel([[1,"x"],[2,null]],whereModel(ref("$obj"))),"$rel/b":9}),{a:[[1],[2]],b:9});
+});
+test("PC3-S4 HB10 late failure rolls back local structural effects",()=>{
+  const session=createPC3S3Session(initH({a:{x:1,y:2},b:[1]},{"$rel/a":{$obj:"x",$rel:"erase"},"$rel/b":{$obj:[2],$rel:"union"}},["missing-controller"]));
+  const result=rollback(session,executePC3S4,"GLOBAL_NOT_FOUND");
+  assert.ok(result.attemptedTrace.some(e=>e.op==="pc3-erase"&&e.status==="OK"));
+  assert.ok(result.attemptedTrace.some(e=>e.op==="pc3-union"&&e.status==="OK"));
+});

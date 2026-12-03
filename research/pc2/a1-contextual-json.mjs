@@ -110,7 +110,8 @@ function beginTransaction(session, { profile = EXEC_PROFILE_A1 } = {}) {
     attemptedTrace: [],
     readDependencies: [],
     profile,
-    capability: null
+    capability: null,
+    ...(profile === EXEC_PROFILE_PC3_S4 ? {shapeDependencies:[]} : {})
   };
   if (isA2Family(profile)) tx.executionBudget = { remaining: DEFAULT_EXECUTION_FUEL };
   else tx.executionFuel = DEFAULT_EXECUTION_FUEL;
@@ -125,7 +126,7 @@ function beginProbeTransaction(tx) {
     readDependencies: [],
     profile: tx.profile ?? EXEC_PROFILE_A1,
     capability: cloneCapability(tx.capability),
-    ...(tx.profile === EXEC_PROFILE_PC3_S4 ? {growthGrant: tx.growthGrant, multiHDepth: (tx.multiHDepth ?? 0) + 1} : {})
+    ...(tx.profile === EXEC_PROFILE_PC3_S4 ? {growthGrant: tx.growthGrant, multiHDepth: (tx.multiHDepth ?? 0) + 1, shapeDependencies:[]} : {})
   };
   if (tx.executionBudget) probe.executionBudget = tx.executionBudget;
   else probe.executionFuel = tx.executionFuel;
@@ -151,6 +152,13 @@ function observeReads(tx, ids) {
   for (const id of ids) tx.readDependencies.push(id);
 }
 
+// Whole-owner shape and individual membership are distinct from P binding
+// reads. Keep this ledger local to the transaction/probe.
+function observeShape(tx, owner, label = null) {
+  if (!tx.shapeDependencies || owner.sort !== "N") return;
+  tx.shapeDependencies.push(JSON.stringify(label ? [owner.id,label.kind,label.value] : [owner.id]));
+}
+
 function guardCapabilityRead(context, slot, relation) {
   if (!context.capability) return;
   if (context.capability.forbiddenReadP?.has(slot.id)) reject("ITERATOR_UNPROVEN_EFFECT");
@@ -170,7 +178,7 @@ function readRelation(tx, slot) {
 // collect every structural P traversed by that projection, by identity.
 // Rebinding any such P may change the projected value. Shared N descendants
 // are visited once for the footprint (the projector retains its own semantics).
-function projectValue(tx, endpoint) {
+function projectValue(tx, endpoint, admissionOnly = false) {
   if (isS2Family(tx.profile) && tx.capability?.forbiddenReadN.has(endpoint.id))
     reject("ITERATOR_UNPROVEN_EFFECT");
   const value = projectPlainJSON(tx.state.mo, endpoint);
@@ -188,9 +196,10 @@ function projectValue(tx, endpoint) {
     const node = pending.pop();
     if (seen.has(node)) continue;
     seen.add(node);
+    if (!admissionOnly) observeShape(tx,N(node));
     for (const [id, relation] of outgoing.get(node) ?? []) {
       if (isS2Family(tx.profile)) guardCapabilityRead(tx, P(id), relation);
-      observeReads(tx, [id]);
+      if (!admissionOnly) observeReads(tx, [id]);
       // A successful projection already established bound N targets.
       pending.push(relation.target.id);
     }
@@ -372,7 +381,8 @@ function createRuntimeSlot(tx, initial, kind = "runtime-slot") {
     reject("ITERATOR_UNPROVEN_EFFECT");
   const id = freshRelation(tx);
   const created = createDuplet(tx.state, { id, begin: canonicalSourceRootFromState(tx.state), end: initial });
-  record(tx, { op: kind, id, status: created.outcome.status, diagnostic: created.outcome.diagnostic });
+  record(tx, { op: kind, id, status: created.outcome.status, diagnostic: created.outcome.diagnostic,
+    ...(tx.profile === EXEC_PROFILE_PC3_S4 ? {initial: endpointCopy(initial)} : {}) });
   if (created.outcome.status !== "OK") reject(created.outcome.diagnostic ?? "RUNTIME_SLOT_CREATE");
   tx.state = created.state;
   assertCanonicalSourceRoot(tx);
@@ -421,6 +431,7 @@ function objectMembers(tx, slot) {
   const node = state.mo.nodes.get(relation.target.id);
   if (!node || node.kind !== "object") reject("ENTITY_OBJECT_REQUIRED");
   const members = new Map();
+  observeShape(tx,relation.target);
   for (const [id, member] of structuralRelations(state, relation.target)) {
     if (isS2Family(tx.profile)) guardCapabilityRead(tx, P(id), member);
     if (member.label.kind !== "key") reject("ENTITY_OBJECT_KEY_REQUIRED");
@@ -506,6 +517,7 @@ function resolveParsedExisting(context, frameId, parsed) {
     const relation = requireRelation(context.state, slot);
     const owner = endpointCopy(relation.target);
     const label = labelForOwner(context.state, owner, segment);
+    observeShape(context,owner,label);
     const matches = matchingMemberRelations(context.state, owner, label);
     if (matches.length === 0) reject("MISSING_CONTEXT_PATH");
     if (matches.length !== 1) reject("AMBIGUOUS_CONTEXT_PATH");
@@ -609,8 +621,12 @@ function pc3Reserve(tx, count) {
 
 function pc3Materialize(tx, slot, label, ancestors = [], getOnly = false) {
   const owner = readRelation(tx, slot).target;
-  const value = projectValue(tx, owner);
+  // This projection establishes validity/type, not the values of unrelated
+  // children. Capability guards still inspect every traversed relation.
+  const value = projectValue(tx, owner, tx.profile === EXEC_PROFILE_PC3_S4);
   const array = Array.isArray(value);
+  observeShape(tx,owner,label);
+  if (array) observeShape(tx,owner);
   if (!array && (value === null || typeof value !== "object")) reject("GET_CONTAINER_REQUIRED");
   if (array !== (label.kind === "index")) reject("GET_KEY_TYPE");
   const matches = matchingMemberRelations(tx.state, owner, label);
@@ -786,6 +802,7 @@ function exactReference(tx, slot) {
   if (relation.target.sort !== "N") return null;
   const node = tx.state.mo.nodes.get(relation.target.id);
   if (!node || node.kind !== "object") return null;
+  observeShape(tx,relation.target);
   const structural = structuralRelations(tx.state, relation.target);
   const refEntries = structural.filter(([, member]) => member.label.kind === "key" && member.label.value === "$ref");
   if (refEntries.length === 0) return null;
@@ -964,6 +981,7 @@ function collectStructuralClosure(tx, rootSlot) {
     const node = tx.state.mo.nodes.get(endpoint.id);
     if (!node) reject("ITERATOR_NONPROJECTABLE");
     Nset.add(endpoint.id);
+    observeShape(tx,endpoint);
     for (const [id, relation] of structuralRelations(tx.state, endpoint)) {
       if (!relation.bound || relation.target.sort !== "N") reject("ITERATOR_NONPROJECTABLE");
       if (isS2Family(tx.profile)) guardCapabilityRead(tx, P(id), relation);
@@ -1496,6 +1514,7 @@ function dispatchPrimitive(tx, frameId, name) {
 }
 
 function executeVector(tx, frameId, endpoint) {
+  observeShape(tx,endpoint);
   const items = arrayMembers(tx.state, endpoint);
   for (const item of items) executeSlot(tx, frameId, item);
 }
@@ -1587,9 +1606,9 @@ function intersects(a, b) {
   return false;
 }
 
-// HC: common destination preparation is admitted, but branch body membership
-// changes on baseline owners remain forbidden until the next S4 increment.
-// Thus baseline P read/write footprints suffice for this narrow effect class.
+// S4: disjoint, uniquely owned structural destination regions on the
+// common post-preparation baseline. Fresh branch-local allocations are
+// classified separately; the outer owner itself is not granted mutation.
 function prepareBoundedHProof(tx, plans) {
   const baselineRelations = new Set(tx.state.mo.relations.keys());
   const baselineNodes = new Set(tx.state.mo.nodes.keys());
@@ -1616,26 +1635,90 @@ function prepareBoundedHProof(tx, plans) {
         (dest.label.kind === "key" || dest.label.kind === "index"))
       pc3UniqueStructuralAncestry(tx, plans[i].slot, dest.owner, true);
   }
-  return { baselineRelations, baselineNodes, regions };
+  return { baselineRelations, baselineNodes, regions, baselineBindings:new Map(tx.state.mo.relations) };
 }
 
-function scopeHFootprint(trace, footprint, proof, index) {
-  const { baselineRelations, baselineNodes, regions } = proof;
-  const reads = new Set([...footprint.reads].filter(id => baselineRelations.has(id)));
-  const writes = new Set([...footprint.writes].filter(id => baselineRelations.has(id)));
-  let unproven = footprint.unproven;
-  for (const id of writes) if (!regions[index].P.has(id)) unproven = true;
-  for (const event of trace) {
-    for (const action of [...(event.action ? [event.action] : []), ...(event.actions ?? [])]) {
-      if (action.op === "createRelation" &&
-          ((action.owner?.sort === "N" && baselineNodes.has(action.owner.id)) ||
-           (action.owner?.sort === "P" && baselineRelations.has(action.owner.id))))
-        unproven = true;
-      if ((action.op === "deleteRelation" || action.op === "unbindRelation") &&
-          baselineRelations.has(action.id)) unproven = true;
+function shapeIntersects(writes, reads) {
+  const keys = [...reads].map(s=>JSON.parse(s));
+  for (const w of writes) {
+    const [owner,kind,value] = JSON.parse(w);
+    if (keys.some(k=>k[0]===owner && (k.length===1 || (k[1]===kind && k[2]===value)))) return true;
+  }
+  return false;
+}
+
+// Only the branch's initial structural region or identities actually born
+// in this branch may be mutated. Normalize fresh IDs by local birth order;
+// another branch's fresh IDs must never be treated as ours on real replay.
+function scopeHFootprint(tx, trace, observedReads, observedShapes, prepared, plan, proof, index) {
+  const {baselineRelations,baselineNodes,baselineBindings,regions}=proof;
+  const region=regions[index];
+  const reads=new Set(),writes=new Set(),shapeReads=new Set(),shapeWrites=new Set();
+  const freshP=new Map(),freshN=new Map(),freshBindings=new Map(),effects=[];
+  let unproven=false;
+  const pKey=id=>baselineRelations.has(id)?["P",id]:freshP.has(id)?["p",freshP.get(id)]:null;
+  const nKey=id=>baselineNodes.has(id)?["N",id]:freshN.has(id)?["n",freshN.get(id)]:null;
+  const epKey=ep=>ep?.sort==="N"?nKey(ep.id):ep?.sort==="P"?pKey(ep.id):null;
+  const localP=id=>freshP.has(id)||region.P.has(id);
+  const localN=id=>freshN.has(id)||region.N.has(id);
+  const birth=(map,base,id)=>{
+    if(base.has(id)||map.has(id)){unproven=true;return;}
+    map.set(id,map.size);
+  };
+  const membership=(binding)=>{
+    if(!binding||binding.owner?.sort!=="N"||!["key","index"].includes(binding.label?.kind)){
+      unproven=true;return;
+    }
+    const owner=binding.owner.id;
+    if(!localN(owner)){unproven=true;return;}
+    if(baselineNodes.has(owner)) shapeWrites.add(JSON.stringify([owner,binding.label.kind,binding.label.value]));
+  };
+  const allReads=new Set([...observedReads,...(prepared.reads??[]),...plan.pathSlots]);
+  const allShapes=new Set([...observedShapes,...(prepared.shapes??[])]);
+  for(const event of trace){
+    if(["host.add","host.load","alias","view-enter","pc3-get-granted-growth","get-growth-grant","get-growth-use"].includes(event.op))
+      unproven=true;
+    if(event.op==="resolve"&&event.status==="OK") for(const id of event.readSlots??[])allReads.add(id);
+    if(event.op==="exec-slot"&&event.slot)allReads.add(event.slot);
+    if(event.op==="copy"&&event.O)allReads.add(event.O);
+    if(event.op==="where-bool-slot"){
+      // Nonstructural kernel scratch, not permission to write its owner.
+      birth(freshP,baselineRelations,event.id);
+      if(event.status!=="OK"||event.initial?.sort!=="N"||!freshN.has(event.initial.id))unproven=true;
+      effects.push(["scratch",pKey(event.id),epKey(event.initial)]);
+    }
+    for(const action of [...(event.action?[event.action]:[]),...(event.actions??[])]){
+      if(action.op==="createNode"){
+        birth(freshN,baselineNodes,action.id);
+        effects.push(["N",nKey(action.id),action.kind,action.payload??null]);
+      }else if(action.op==="createRelation"){
+        birth(freshP,baselineRelations,action.id);
+        if(action.target?.sort!=="N"||!freshN.has(action.target.id))unproven=true;
+        membership(action);
+        freshBindings.set(action.id,action);
+        effects.push(["P",pKey(action.id),epKey(action.owner),action.label,epKey(action.target)]);
+      }else if(action.op==="rebindRelation"||action.op==="deleteRelation"){
+        if(!localP(action.id)||!pKey(action.id))unproven=true;
+        if(baselineRelations.has(action.id))writes.add(action.id);
+        if(action.op==="deleteRelation")membership(baselineBindings.get(action.id)??freshBindings.get(action.id));
+        else if(action.target?.sort!=="N"||!freshN.has(action.target.id))unproven=true;
+        effects.push([action.op,pKey(action.id),action.target?epKey(action.target):null]);
+      }else unproven=true;
     }
   }
-  return { reads, writes, unproven };
+  for(const id of allReads){
+    if(baselineRelations.has(id))reads.add(id);
+    else if(!freshP.has(id))unproven=true;
+  }
+  for(const key of allShapes){
+    const [owner]=JSON.parse(key);
+    if(baselineNodes.has(owner))shapeReads.add(key);
+    else if(!freshN.has(owner))unproven=true;
+  }
+  // Numeric type metadata is part of the actual branch effect, not merely
+  // the JSON projection. Compare it by the same local allocation origin.
+  effects.push(["numeric",...Array.from(freshN,([id,k])=>[k,tx.numericTags?.get(id)??null])]);
+  return {reads,writes,shapeReads,shapeWrites,unproven,effects:JSON.stringify(effects)};
 }
 
 function sameIdSet(a, b) {
@@ -1662,9 +1745,10 @@ function preflightHBranch(tx, source, plan, prepared, proof, index) {
     throw error;
   }
 
-  const footprint = footprintFromTrace(probe.attemptedTrace, probe.readDependencies,
+  if(proof) return scopeHFootprint(probe,probe.attemptedTrace,probe.readDependencies,
+    probe.shapeDependencies,prepared,plan,proof,index);
+  return footprintFromTrace(probe.attemptedTrace, probe.readDependencies,
     [...(prepared.reads ?? []), ...plan.pathSlots], baselineRelations);
-  return proof ? scopeHFootprint(probe.attemptedTrace, footprint, proof, index) : footprint;
 }
 
 function validateHBranchIndependence(tx, source, plans, prepared) {
@@ -1678,17 +1762,20 @@ function validateHBranchIndependence(tx, source, plans, prepared) {
 
   for (let i = 0; i < footprints.length; i += 1) {
     for (let j = i + 1; j < footprints.length; j += 1) {
-      if (intersects(footprints[i].writes, footprints[j].writes)) {
+      if (intersects(footprints[i].writes, footprints[j].writes) ||
+          (proof && intersects(footprints[i].shapeWrites,footprints[j].shapeWrites))) {
         reject("H_WRITE_WRITE_CONFLICT");
       }
       if (intersects(footprints[i].writes, footprints[j].reads) ||
-          intersects(footprints[j].writes, footprints[i].reads)) {
+          intersects(footprints[j].writes, footprints[i].reads) ||
+          (proof && (shapeIntersects(footprints[i].shapeWrites,footprints[j].shapeReads) ||
+                     shapeIntersects(footprints[j].shapeWrites,footprints[i].shapeReads)))) {
         reject("H_READ_WRITE_CONFLICT");
       }
     }
   }
   if (proof) {
-    record(tx, { op: "H-proof", status: "OK", branches: footprints.map(f => ({ reads: [...f.reads].sort(), writes: [...f.writes].sort() })) });
+    record(tx, { op: "H-proof", status: "OK", branches: footprints.map(f => ({ reads: [...f.reads].sort(), writes: [...f.writes].sort(), shapeReads:[...f.shapeReads].sort(), shapeWrites:[...f.shapeWrites].sort() })) });
     return { ...proof, footprints };
   }
 }
@@ -1702,8 +1789,10 @@ function executeLambdaObject(tx, frameId, modelSlot) {
   const plans = planLValues(tx, frameId, branches.map(([key]) => key));
   const prepared = branches.map(([, slot]) => {
     const start = tx.readDependencies.length;
+    const shapeStart = tx.shapeDependencies?.length ?? 0;
     const term = prepareBranchTerm(tx, frameId, slot);
-    return { ...term, reads: [...new Set([...term.reads, ...tx.readDependencies.slice(start)])] };
+    return { ...term, reads: [...new Set([...term.reads, ...tx.readDependencies.slice(start)])],
+      ...(tx.shapeDependencies ? {shapes:tx.shapeDependencies.slice(shapeStart)} : {}) };
   });
 
   // R2 requires explicit warmup outside a multi-H family. A1 C-preparation
@@ -1736,6 +1825,7 @@ function executeLambdaObject(tx, frameId, modelSlot) {
     const plan = plans[i];
     const traceStart = tx.attemptedTrace.length;
     const readStart = tx.readDependencies.length;
+    const shapeStart = tx.shapeDependencies?.length ?? 0;
     const h = createFrameTx(tx, {
       E: source.roles.E,
       O: source.roles.O,
@@ -1764,12 +1854,14 @@ function executeLambdaObject(tx, frameId, modelSlot) {
     retireFrameTx(tx, h);
     if (proof) {
       const trace = tx.attemptedTrace.slice(traceStart);
-      const actual = scopeHFootprint(trace, footprintFromTrace(trace,
-        tx.readDependencies.slice(readStart), [...prepared[i].reads, ...plan.pathSlots],
-        proof.baselineRelations), proof, i);
+      const actual = scopeHFootprint(tx,trace,tx.readDependencies.slice(readStart),
+        tx.shapeDependencies.slice(shapeStart),prepared[i],plan,proof,i);
       const expected = proof.footprints[i];
-      if (actual.unproven || !sameIdSet(actual.reads, expected.reads) ||
-          !sameIdSet(actual.writes, expected.writes)) reject("H_EFFECT_DRIFT");
+      if (actual.unproven || !sameIdSet(actual.reads,expected.reads) ||
+          !sameIdSet(actual.writes,expected.writes) ||
+          !sameIdSet(actual.shapeReads,expected.shapeReads) ||
+          !sameIdSet(actual.shapeWrites,expected.shapeWrites) ||
+          actual.effects!==expected.effects) reject("H_EFFECT_DRIFT");
       record(tx, { op: "H-effect-check", R: plan.slot.id, status: "OK" });
     }
   }

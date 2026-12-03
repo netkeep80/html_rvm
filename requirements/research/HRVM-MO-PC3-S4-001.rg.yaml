@@ -1,6 +1,6 @@
 format: repo-guard/requirement-v1
 id: HRVM-MO-PC3-S4-001
-normative: "### HRVM-MO-PC3-S4-001 — PC3 S4 MUST reuse S3 and R0; the frame lifetime increment MUST retire completed runtime frames while preserving used identities, live references, committed history and exact rollback. H independence, bounded foreign get and native generated EXEC parity remain open gates."
+normative: "### HRVM-MO-PC3-S4-001 — PC3 S4 MUST reuse S3 and R0; MUST retire completed runtime frames while preserving used identities, live references, committed history and exact rollback; H MUST prove disjoint baseline binding and shape effects and replay fresh identities by allocation origin; foreign get growth MUST be restricted to the exact admitted sequential binding. Native generated EXEC parity remains an open gate."
 lifecycle: { accepted: false, current: false, published: false }
 relations:
   - predicates: [ derives_from ]
