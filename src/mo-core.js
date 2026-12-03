@@ -264,7 +264,7 @@ function rootReferences(state, endpoint) {
   return state.roots.some(root => sameEndpoint(root, endpoint));
 }
 
-function applyAction(draft, action) {
+function applyAction(draft, action, references = relationReferences) {
   if (!action || typeof action !== "object" || typeof action.op !== "string") reject("INVALID_ACTION");
   switch (action.op) {
     case "createNode": {
@@ -280,7 +280,7 @@ function applyAction(draft, action) {
       if (!draft.nodes.has(id)) reject("MISSING_NODE");
       const endpoint = N(id);
       if (rootReferences(draft, endpoint)) reject("ROOT_CONFLICT");
-      if (relationReferences(draft, endpoint).length) reject("NODE_REFERENCED");
+      if (references(draft, endpoint).length) reject("NODE_REFERENCED");
       draft.nodes.delete(id);
       return endpoint;
     }
@@ -302,7 +302,7 @@ function applyAction(draft, action) {
       if (!draft.relations.has(id)) reject("MISSING_RELATION");
       const endpoint = P(id);
       if (rootReferences(draft, endpoint)) reject("ROOT_CONFLICT");
-      if (relationReferences(draft, endpoint, id).length) reject("RELATION_REFERENCED");
+      if (references(draft, endpoint, id).length) reject("RELATION_REFERENCED");
       draft.relations.delete(id);
       return endpoint;
     }
@@ -312,7 +312,7 @@ function applyAction(draft, action) {
       if (!relation) reject("MISSING_RELATION");
       const next = normalizeLabel(action.label);
       if (sameLabel(relation.label, next)) return P(id);
-      relation.label = next;
+      draft.relations.set(id, { ...relation, label: next });
       return P(id);
     }
     case "moveRelation": {
@@ -323,8 +323,7 @@ function applyAction(draft, action) {
       if (!endpointExists(draft, owner)) reject("MISSING_OWNER");
       const label = action.label === undefined ? relation.label : normalizeLabel(action.label);
       if (sameEndpoint(relation.owner, owner) && sameLabel(relation.label, label)) return P(id);
-      relation.owner = owner;
-      relation.label = label;
+      draft.relations.set(id, { ...relation, owner, label });
       return P(id);
     }
     case "rebindRelation": {
@@ -333,15 +332,13 @@ function applyAction(draft, action) {
       if (!relation) reject("MISSING_RELATION");
       if (action.target === undefined || action.target === null) {
         if (!relation.bound) return P(id);
-        relation.bound = false;
-        relation.target = null;
+        draft.relations.set(id, { ...relation, bound: false, target: null });
         return P(id);
       }
       const target = normalizeEndpoint(action.target);
       if (!endpointExists(draft, target)) reject("MISSING_TARGET");
       if (relation.bound && sameEndpoint(relation.target, target)) return P(id);
-      relation.bound = true;
-      relation.target = target;
+      draft.relations.set(id, { ...relation, bound: true, target });
       return P(id);
     }
     case "setNode": {
@@ -369,7 +366,7 @@ function applyAction(draft, action) {
       if (!relation) reject("MISSING_RELATION");
       if (draft.used.P.has(freshId)) reject("NO_RESURRECTION");
       const oldEndpoint = P(oldId);
-      if (rootReferences(draft, oldEndpoint) || relationReferences(draft, oldEndpoint, oldId).length) reject("RELATION_REFERENCED");
+      if (rootReferences(draft, oldEndpoint) || references(draft, oldEndpoint, oldId).length) reject("RELATION_REFERENCED");
       draft.used.P.add(freshId);
       draft.relations.set(freshId, {
         owner: normalizeEndpoint(relation.owner),
@@ -495,6 +492,211 @@ export function executeMOCreationBatch(state, actions) {
     persistence:persistence(state,draft),
     outcome:{status:"OK",diagnostic:null,return:null,semanticChange},...delta,
     receipt:receipt(actions.length,actions.length,null)};
+}
+
+// S5B1: reversible private transaction on the same explicit N/P state.
+// Only ordinary data records and known R0 operations are admitted.
+// No state/record aliases escape the transaction; observation boundaries
+// reconstruct ordinary Maps in original insertion order.
+const TRANSACTION_OPS = new Set([
+  "createNode","deleteNode","createRelation","deleteRelation","relabelRelation",
+  "moveRelation","rebindRelation","setNode","setRoots","reassert"
+]);
+function admittedTransactionAction(a) {
+  return a !== null && typeof a === "object" &&
+    (Object.getPrototypeOf(a)===Object.prototype || Object.getPrototypeOf(a)===null) &&
+    Object.hasOwn(a,"op") && Object.values(Object.getOwnPropertyDescriptors(a)).every(d=>Object.hasOwn(d,"value")) &&
+    TRANSACTION_OPS.has(a.op);
+}
+const emptyDelta = () => ({born:{N:[],P:[]},dead:{N:[],P:[]}});
+class ReversibleMOTransaction {
+  #state; #draft; #order; #next; #owners=new Map(); #targets=new Map();
+  #journal=[]; #marks=[]; #closed=false;
+  #counts={attempted:0,ok:0,rejected:0,refused:0,undoneRecords:0,savepoints:0,fullClones:1,snapshots:0};
+  constructor(state) {
+    validateMOState(state);
+    this.#state=cloneMOState(state);
+    this.#order={N:new Map(),P:new Map()};this.#next={N:0,P:0};
+    for(const sort of ["N","P"])for(const id of this.#map(sort).keys())this.#order[sort].set(id,this.#next[sort]++);
+    for(const [id,r] of this.#state.relations)this.#index(id,r,true);
+    const facade=sort=>({
+      has:id=>this.#map(sort).has(id),get:id=>this.#map(sort).get(id),
+      set:(id,value)=>this.#write(sort,id,value),delete:id=>this.#write(sort,id,undefined)
+    });
+    const used=sort=>({has:id=>this.#state.used[sort].has(id),add:id=>this.#addUsed(sort,id)});
+    const self=this;
+    this.#draft={nodes:facade("N"),relations:facade("P"),used:{N:used("N"),P:used("P")},
+      get roots(){return self.#state.roots;},set roots(value){self.#setRoots(value);}};
+  }
+  #open(){if(this.#closed)throw new Error("MO_TRANSACTION_CLOSED");}
+  #map(sort){return sort==="N"?this.#state.nodes:this.#state.relations;}
+  #index(id,r,add){
+    const entry=(index,ep)=>{
+      const key=endpointKey(ep);
+      if(add){
+        if(!index.has(key))index.set(key,new Set());
+        index.get(key).add(id);
+      }else{
+        const ids=index.get(key);ids.delete(id);
+        if(!ids.size)index.delete(key);
+      }
+    };
+    entry(this.#owners,r.owner);
+    if(r.bound)entry(this.#targets,r.target);
+  }
+  #rawWrite(sort,id,value,rank){
+    const map=this.#map(sort),old=map.get(id);
+    if(sort==="P"&&old!==undefined)this.#index(id,old,false);
+    if(value===undefined){map.delete(id);this.#order[sort].delete(id);}
+    else{
+      map.set(id,value);this.#order[sort].set(id,rank);
+      if(sort==="P")this.#index(id,value,true);
+    }
+  }
+  #write(sort,id,value){
+    const old=this.#map(sort).get(id),rank=this.#order[sort].get(id);
+    this.#journal.push({kind:"record",sort,id,old,rank});
+    this.#rawWrite(sort,id,value,value===undefined?undefined:rank??this.#next[sort]++);
+  }
+  #addUsed(sort,id){
+    if(!this.#state.used[sort].has(id)){
+      this.#journal.push({kind:"used",sort,id});
+      this.#state.used[sort].add(id);
+    }
+  }
+  #setRoots(roots){
+    const old=this.#state.roots;
+    if(old.length===roots.length&&old.every((ep,i)=>sameEndpoint(ep,roots[i])))return;
+    this.#journal.push({kind:"roots",old});
+    this.#state.roots=roots;
+  }
+  #position(){return {offset:this.#journal.length,next:{...this.#next}};}
+  #rewind(pos){
+    for(let i=this.#journal.length-1;i>=pos.offset;i--){
+      const e=this.#journal[i];
+      if(e.kind==="record")this.#rawWrite(e.sort,e.id,e.old,e.rank);
+      else if(e.kind==="used")this.#state.used[e.sort].delete(e.id);
+      else this.#state.roots=e.old;
+      this.#counts.undoneRecords++;
+    }
+    this.#journal.length=pos.offset;this.#next={...pos.next};
+  }
+  #discardIfUnmarked(){if(!this.#marks.length)this.#journal.length=0;}
+  #references(_draft,ep,except=null){
+    const k=endpointKey(ep),ids=new Set(this.#owners.get(k)??[]);
+    for(const id of this.#targets.get(k)??[])ids.add(id);
+    ids.delete(except);return [...ids];
+  }
+  #postcheck(action){
+    // Unlike ordinary births, R0 reassert may delete the old P that
+    // occurs as the new relation's own owner/target. Preserve validator
+    // order (owner before target) and discard the tentative new used ID.
+    if(action.op==="reassert"){
+      const r=this.#state.relations.get(action.freshId);
+      if(!endpointExists(this.#state,r.owner))reject("DANGLING_OWNER");
+      if(r.bound&&!endpointExists(this.#state,r.target))reject("DANGLING_TARGET");
+    }
+  }
+  apply(action){
+    this.#open();
+    if(!admittedTransactionAction(action)){
+      this.#counts.refused++;
+      return {admission:"OUT_OF_SCOPE",outcome:null,born:null,dead:null};
+    }
+    const pos=this.#position();this.#counts.attempted++;
+    try{
+      const ret=applyAction(this.#draft,action,(...args)=>this.#references(...args));
+      this.#postcheck(action);
+      const delta=emptyDelta(),touched=new Map();
+      for(let i=pos.offset;i<this.#journal.length;i++){
+        const e=this.#journal[i];
+        if(e.kind!=="record")continue;
+        const key=endpointKey({sort:e.sort,id:e.id});
+        if(!touched.has(key))touched.set(key,e);
+      }
+      for(const e of touched.values()){
+        const live=this.#map(e.sort).has(e.id);
+        if(e.old===undefined&&live)delta.born[e.sort].push(e.id);
+        if(e.old!==undefined&&!live)delta.dead[e.sort].push(e.id);
+      }
+      for(const sort of ["N","P"]){delta.born[sort].sort();delta.dead[sort].sort();}
+      const outcome={status:"OK",diagnostic:null,return:cloneJSON(ret),semanticChange:this.#journal.length!==pos.offset};
+      this.#counts.ok++;this.#discardIfUnmarked();
+      return {admission:"ADMITTED",outcome,...delta};
+    }catch(error){
+      this.#rewind(pos);this.#discardIfUnmarked();
+      if(!(error instanceof Reject))throw error;
+      this.#counts.rejected++;
+      return {admission:"ADMITTED",outcome:{status:"REJECT",diagnostic:error.diagnostic,return:null,semanticChange:false},...emptyDelta()};
+    }
+  }
+  savepoint(){
+    this.#open();
+    const token=Object.freeze({});
+    this.#marks.push({token,...this.#position()});this.#counts.savepoints++;
+    return token;
+  }
+  #top(token){
+    this.#open();
+    const pos=this.#marks.at(-1);
+    if(!pos||pos.token!==token)throw new Error("MO_SAVEPOINT_ORDER");
+    return pos;
+  }
+  rollback(token){
+    const pos=this.#top(token);this.#rewind(pos);this.#marks.pop();this.#discardIfUnmarked();
+  }
+  release(token){
+    this.#top(token);this.#marks.pop();this.#discardIfUnmarked();
+  }
+  applyBatch(actions){
+    this.#open();
+    if(!Array.isArray(actions)){
+      this.#counts.refused++;return {admission:"OUT_OF_SCOPE",outcome:null,attempted:0,committed:0,refusedAt:null,rejectedAt:null,steps:[]};
+    }
+    for(let i=0;i<actions.length;i++)if(!admittedTransactionAction(actions[i])){
+      this.#counts.refused++;return {admission:"OUT_OF_SCOPE",outcome:null,attempted:0,committed:0,refusedAt:i,rejectedAt:null,steps:[]};
+    }
+    const token=this.savepoint(),steps=[];
+    try{
+      for(let i=0;i<actions.length;i++){
+        const step=this.apply(actions[i]);steps.push(step);
+        if(step.outcome.status==="REJECT"){
+          this.rollback(token);
+          return {admission:"ADMITTED",outcome:{status:"REJECT",diagnostic:step.outcome.diagnostic},attempted:i+1,committed:0,rejectedAt:i,refusedAt:null,steps:[]};
+        }
+      }
+      this.release(token);
+      return {admission:"ADMITTED",outcome:{status:"OK",diagnostic:null},attempted:actions.length,committed:actions.length,rejectedAt:null,refusedAt:null,steps};
+    }catch(error){this.rollback(token);throw error;}
+  }
+  #query(index,endpoint){
+    this.#open();
+    const ids=[...(index.get(endpointKey(normalizeEndpoint(endpoint)))??[])];
+    ids.sort((a,b)=>this.#order.P.get(a)-this.#order.P.get(b));
+    return ids.map(id=>[id,cloneJSON(this.#state.relations.get(id))]);
+  }
+  outgoing(endpoint){return this.#query(this.#owners,endpoint);}
+  incoming(endpoint){return this.#query(this.#targets,endpoint);}
+  snapshot(){
+    this.#open();
+    const ordered=sort=>new Map([...this.#map(sort)].sort(([a],[b])=>this.#order[sort].get(a)-this.#order[sort].get(b)));
+    const copy=cloneMOState({...this.#state,nodes:ordered("N"),relations:ordered("P")});
+    validateMOState(copy);this.#counts.snapshots++;
+    return copy;
+  }
+  accounting(){
+    this.#open();return {...this.#counts,journalRecords:this.#journal.length,openSavepoints:this.#marks.length,
+      N:this.#state.nodes.size,P:this.#state.relations.size,ownerBuckets:this.#owners.size,targetBuckets:this.#targets.size};
+  }
+  finish(){
+    this.#open();if(this.#marks.length)throw new Error("MO_SAVEPOINT_ORDER");
+    const result=this.snapshot();this.#closed=true;this.#state=null;this.#draft=null;
+    this.#owners.clear();this.#targets.clear();this.#order=null;
+    return result;
+  }
+}
+export function beginMOTransaction(state) {
+  return new ReversibleMOTransaction(state);
 }
 
 function endpointJSON(endpoint) {
