@@ -29,7 +29,10 @@ try{
  const before=digest(input);if(global.gc)global.gc();
  const materialization=262144,growthGrant={iteratorAddress:"#/PrepareFullReport/4",targetAddress:"#/MeasValues"};
  phase="execution";
- const start=performance.now(),run=executePC3S4DeadlineCore(input,{materialization,growthGrant,countOperations:true,clockProfile:"steady_clock/microseconds"});
+ const pc4Profile=process.env.HTML_RVM_PC4_PROFILE;
+ if(pc4Profile!==undefined)assert.equal(pc4Profile,"role-forms-v1");
+ console.log("S6a OBSERVED EXECUTION PROFILE",pc4Profile??"PC3 default");
+ const start=performance.now(),run=executePC3S4DeadlineCore(input,{materialization,growthGrant,countOperations:true,clockProfile:"steady_clock/microseconds",pc4Profile});
  const executionMs=Math.round(performance.now()-start),peakRSSKiB=process.resourceUsage().maxRSS;
  phase="observations";
  assert.equal(digest(input),before);
