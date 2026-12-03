@@ -74,6 +74,24 @@ function verifyImported(run,raw,slot,root){
   assert.equal(n,N_COUNT);assert.equal(p,P_COUNT);assert.equal(changed,1);assert.equal(numeric,tags.size);
   return {N:n,P:p,numeric,actions:actions.length,changed};
 }
+// R2 observed that pc3Materialize validates the full reachable # twice.
+// Keep original locality hypothesis explicitly false; separately verify the
+// source-derived cost decomposition frozen before P04 execution.
+function verifyMeasuredCounts(actual,control,phase){
+  const dN=N_COUNT-31,dP=P_COUNT-30;
+  const predicted=structuredClone(control);
+  predicted.mo.pointReads+=2*dN;
+  predicted.mo.incidenceReads+=4*dN;
+  predicted.mo.relationRecordsRead+=4*dP;
+  const delta={pointReads:actual.mo.pointReads-control.mo.pointReads,
+    incidenceReads:actual.mo.incidenceReads-control.mo.incidenceReads,
+    relationRecordsRead:actual.mo.relationRecordsRead-control.mo.relationRecordsRead};
+  const originalLocality=JSON.stringify(actual)===JSON.stringify(control);
+  assert.equal(originalLocality,false);
+  assert.deepEqual(actual,predicted);
+  console.log("S5B2c "+phase+" LOCALITY FALSE / ACCOUNTING EXACT",JSON.stringify({delta,control,actual}));
+  return {originalLocality,delta,accountingExact:true};
+}
 function verifyWarm(before,after,slot){
   const a=before.state.mo,b=after.state.mo;
   for(const [id,n] of a.nodes){assert.deepEqual(b.nodes.get(id),n);assert.ok(b.used.N.has(id));}
@@ -134,10 +152,10 @@ try{
   phase="P03 warm local counts";
   const warmCounts=localCounts(warm);
   console.log("S5B2c P03 measured counts",JSON.stringify(warmCounts));
-  assert.deepEqual(warmCounts,control.warm);
+  const warmCost=verifyMeasuredCounts(warmCounts,control.warm,"P03");
   console.log("S5B2c P03 WARM EXACT",JSON.stringify({preserved,executionMs:ms(wend-wstart),observationMs:ms(performance.now()-wend),
     executionPeakRSSKiB:warmRSS,maxRSSKiB:rss(),traceBytes:Buffer.byteLength(JSON.stringify(warm.attemptedTrace)),
-    traceEvents:warm.attemptedTrace.length,localCounts:warmCounts,localCountsMatchControl:true,referenceFull:"NOT_RUN"}));
+    traceEvents:warm.attemptedTrace.length,localCounts:warmCounts,cost:warmCost,localCountsMatchControl:false,referenceFull:"NOT_RUN"}));
   warm=null;gc();
   phase="P04 late rollback";
   const fail=failureInput(warmInput),before=digest(fail);gc();
@@ -146,13 +164,13 @@ try{
   verifyEffects(rejected,null,slot);verifyNoReload(rejected);assert.strictEqual(rejected.session,fail);
   assert.equal(digest(rejected.session),before);assert.equal(digest(warmInput),warmHash);
   phase="P04 rollback local counts";
-  const rollbackCounts=localCounts(rejected);console.log("S5B2c P04 measured counts",JSON.stringify(rollbackCounts));assert.deepEqual(rollbackCounts,control.rollback);
+  const rollbackCounts=localCounts(rejected);console.log("S5B2c P04 measured counts",JSON.stringify(rollbackCounts));const rollbackCost=verifyMeasuredCounts(rollbackCounts,control.rollback,"P04");
   console.log("S5B2c P04 ROLLBACK EXACT",JSON.stringify({diagnostic:rejected.diagnostic,committedEvents:0,
     executionMs:ms(fend-fstart),observationMs:ms(performance.now()-fend),executionPeakRSSKiB:failRSS,maxRSSKiB:rss(),
     traceBytes:Buffer.byteLength(JSON.stringify(rejected.attemptedTrace)),traceEvents:rejected.attemptedTrace.length,
-    localCounts:rollbackCounts,localCountsMatchControl:true,referenceFull:"NOT_RUN"}));
-  console.log("S5B2c P05 ACCOUNTING PASS",JSON.stringify({node:process.version,maxRSSKiB:rss(),fullReference:"NOT_RUN",
-    historicalProgramExecution:"NOT_RUN",tracePolicy:"FULL",resourceLimits:"UNCHANGED"}));
+    localCounts:rollbackCounts,cost:rollbackCost,localCountsMatchControl:false,referenceFull:"NOT_RUN"}));
+  console.log("S5B2c P05 ACCOUNTING EXPLAINED / LOCALITY NOT ESTABLISHED",JSON.stringify({node:process.version,maxRSSKiB:rss(),fullReference:"NOT_RUN",
+    historicalProgramExecution:"NOT_RUN",tracePolicy:"FULL",resourceLimits:"UNCHANGED",locality:"FALSE",S5C:"HOLD_AUTHOR_DECISION"}));
 }catch(e){
   console.error("S5B2c FAILED",JSON.stringify({phase,diagnostic:e?.diagnostic??e?.code??e?.name??"UNKNOWN"}));
   // A sanitized assertion location is sufficient; never log raw values.
