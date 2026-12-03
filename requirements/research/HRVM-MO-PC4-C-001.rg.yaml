@@ -1,0 +1,25 @@
+format: repo-guard/requirement-v1
+id: HRVM-MO-PC4-C-001
+normative: "### HRVM-MO-PC4-C-001 — The final scoped comparison MUST directly execute the pinned industrial workload on exact PC3 and C2, account for source/support/data separately, preserve declared numeric and effect observations and expose actual bounded examples in Unified Studio without changing the mathematical executor."
+lifecycle: { accepted: false, current: false, published: false }
+relations:
+  - predicates: [ derives_from ]
+    target: { kind: requirement, id: HRVM-MO-PC4-B2B-001 }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc4-c/direct.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc4-c/ledger.py" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: ".github/workflows/pc4-c.yml" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc4-c/README.md" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "site/unified-session.js" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "site/unified-studio.js" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "site/unified-studio.html" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "tools/smoke-mo-unified.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "tests/pc4-c.test.mjs" }

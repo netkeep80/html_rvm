@@ -1,0 +1,3 @@
+# PC4-C R1 — direct closure
+
+Accepted freeze #78/7392995856. Same pinned industrial workload on exact PC3 baseline and C2 candidate, sequential private native snapshots; compare all declared stage/final coordinates and exact numeric tags, separately validate duration and empty final filesystem delta. Lexical ledger covers all15 files and separates named models, support and measurements. Existing B2a/B2b oracle receipts and D01–D04 remain in force. Studio fixed example comparison uses actual core, not a second editor, not arbitrary C2 admission or adoption. No runtime edits; external final review and separate author acceptance pending.

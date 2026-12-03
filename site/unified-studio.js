@@ -1,4 +1,4 @@
-import {createUnifiedSession,examples,exampleExecution,comparePC2Examples,mathematicalExample,sourceIdentityAt,sourceOccurrenceInfo,occurrenceIdentity,incomingAttachments,executionStepView,createImportCoordinator,readLocalJSON,networkPresentation} from "./unified-session.js";
+import {createUnifiedSession,examples,exampleExecution,comparePC2Examples,comparePC4Examples,mathematicalExample,sourceIdentityAt,sourceOccurrenceInfo,occurrenceIdentity,incomingAttachments,executionStepView,createImportCoordinator,readLocalJSON,networkPresentation} from "./unified-session.js";
 import {inspectNaturalEntity} from "../research/pc1/j1-natural-json.mjs";
 import {projectionOccurrences,locateVPath} from "./mo-projection-sync.js";
 const $=id=>document.getElementById(id);
@@ -141,6 +141,7 @@ $("run").onclick=()=>act(()=>{clearView();if(profile==="PC2")session.runPC2();el
 $("execution-profile").onchange=()=>act(()=>{session.reset();clearView();profile=$("execution-profile").value});
 $("adopt-pc2").onclick=()=>act(()=>{session.adoptPC2();syncText();clearView()});
 $("compare-pc2").onclick=()=>act(()=>{$("pc2-comparison").textContent=json(comparePC2Examples())});
+$("compare-pc4").onclick=()=>{try{$("pc4-comparison").textContent=json(comparePC4Examples())}catch(e){$("pc4-comparison").textContent="REJECT · "+e.message}};
 $("reflect").onclick=()=>act(()=>{const c=inspectNaturalEntity(session.applied,["$sub"]).controller;const e=session.reflect(["$sub"],"R",c==="is_string"?"is_null":"is_string");syncText();selected="P:"+e.sourceSlot.id;clearView()});
 function download(text,name){const url=URL.createObjectURL(new Blob([text],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),0)}
 $("export-exact").onclick=()=>download(session.lossless(),"mo-exact.json");

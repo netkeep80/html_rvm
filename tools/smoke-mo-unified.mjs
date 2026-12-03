@@ -212,5 +212,10 @@ try{
  await set("example","PC2 VIEW","change");await clickId("run");check(await evalv("JSON.parse(document.getElementById('result').textContent).out===42"),"PC2 VIEW");
  await evalv("document.getElementById('compare-pc2').closest('details').open=true;true");await clickId("compare-pc2");
  check(await evalv("(()=>{const [a,b]=JSON.parse(document.getElementById('pc2-comparison').textContent);return a.metrics.sourceBytes===262&&b.metrics.sourceBytes===235&&JSON.stringify(a.filters)===JSON.stringify(b.filters)})()"),"actual PC2 comparison");
+ const c2Before=await exact(),c2Source=await evalv("document.getElementById('source').value");
+ await evalv("document.getElementById('compare-pc4').closest('details').open=true;true");await clickId("compare-pc4");
+ check(await evalv("(()=>{const rows=JSON.parse(document.getElementById('pc4-comparison').textContent);return rows.length===5&&rows[0].id==='B39'&&rows[0].C0.result.out===7&&rows[0].C2.result.out===7&&rows[0].C0.sourceBytes-rows[0].C2.sourceBytes===18})()"),"PC4 actual paired role forms and bytes");
+ check(await evalv("(()=>{const [a,b,c,d,e]=JSON.parse(document.getElementById('pc4-comparison').textContent);return b.C2.result===11&&c.C2.result===22&&d.C0.result===7&&d.C2.result.$ref==='$ent/A'&&e.C2.diagnostic==='PC4_OBJ_ROLE_CONFLICT'&&e.C2.committedEvents===0})()"),"PC4 caller child literal and conflict distinctions");
+ check((await exact())===c2Before&&(await evalv("document.getElementById('source').value"))===c2Source,"PC4 comparison preserves applied model and editor");
  console.log("Unified Studio checks:",n);
 }finally{ws?.close();if(browser&&browser.exitCode===null&&browser.signalCode===null){const closed=new Promise(r=>browser.once("close",r));browser.kill();await Promise.race([closed,sleep(3000)]);if(browser.exitCode===null&&browser.signalCode===null){browser.kill("SIGKILL");await Promise.race([closed,sleep(1000)]);}}server.closeAllConnections();await new Promise(r=>server.close(r));await rm(tmp,{recursive:true,force:true,maxRetries:10,retryDelay:150});}
