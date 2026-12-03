@@ -47,5 +47,5 @@ jobs:
           test "$(git -C .pc3/legacy hash-object 'modules/console/test/#.json')" = 59e29c60fe8e12f484f2d5da53719c1de5eb3e6a
           export PC3_S5B2B_REFERENCE="$PWD/.pc3/base"
           node --check research/pc3-s5b2c/full-registry.mjs
-          node --test tests/pc3-s5b2c.test.mjs
+          node --test tests/pc3-s5b2c.test.mjs tests/pc3-s5b2c-admission.test.mjs
           node --expose-gc --max-old-space-size=4096 research/pc3-s5b2c/full-registry.mjs '.pc3/legacy/modules/console/test/#.json'

@@ -17,3 +17,11 @@ relations:
     target: { kind: artifact, path: "research/pc3-s5b2c/full-registry.mjs" }
   - predicates: [ verified_by ]
     target: { kind: artifact, path: ".github/workflows/pc3-s5b2c.yml" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "src/mo-core.js" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc1/e1-witness.mjs" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc2/a1-contextual-json.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "tests/pc3-s5b2c-admission.test.mjs" }

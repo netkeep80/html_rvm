@@ -53,6 +53,13 @@ export function localCounts(run){
     e1:Object.fromEntries(["frameReads","roleQueries","childQueries","roleOccurrencesRead","childrenRead","roleChecks","frameUndo"].map(k=>[k,c[k]])),
     metadata:a.metadata,fuel:event(run.attemptedTrace,"execution-accounting")[0]};
 }
+// Seed cost is reported separately, never counted as local execution work.
+export function admissionCounts(run){
+  const a=run.backendAccounting.beforeCommit.mo.jsonAdmission;
+  const {seedNodes,seedEdges,seedHits,certificates,...hot}=a;
+  assert.ok(seedNodes>0);assert.ok(hot.checks>0);
+  return {seed:{nodes:seedNodes,edges:seedEdges,hits:seedHits},hot,certificates};
+}
 export function verifyEffects(run,expected,slot){
   assert.equal(slotFromRun(run),slot);
   const t=run.attemptedTrace;
@@ -100,5 +107,6 @@ export function runControl(){
   const projected=projectPlainJSONIndexed(warm.session.state.mo,warm.session.state.mo.relations.get(warm.session.namespace.get("#")).target);
   const expected={...fragment,FullReportColumnsArray:[replacement,...fragment.FullReportColumnsArray.slice(1)]};
   assert.deepEqual(projected,expected);
-  return {warm:localCounts(warm),rollback:localCounts(rejected),comparisons:3};
+  return {warm:localCounts(warm),rollback:localCounts(rejected),
+    warmAdmission:admissionCounts(warm),rollbackAdmission:admissionCounts(rejected),comparisons:3};
 }

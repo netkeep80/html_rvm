@@ -6,7 +6,7 @@ import {performance} from "node:perf_hooks";
 import {cloneJSON,N,Key,Index} from "../../src/mo-core.js";
 import {projectPlainJSONIndexed} from "../../src/mo-json.js";
 import {validateE1State} from "../pc1/e1-witness.mjs";
-import {source,original,replacement,expectedCold,expectedWarm,event,createSession,runIndexed,failureInput,slotFromRun,verifyEffects,verifyNoReload,localCounts,runControl} from "./driver.mjs";
+import {source,original,replacement,expectedCold,expectedWarm,event,createSession,runIndexed,failureInput,slotFromRun,verifyEffects,verifyNoReload,localCounts,admissionCounts,runControl} from "./driver.mjs";
 
 const N_COUNT=341743,P_COUNT=341742;
 const ms=t=>Math.round(t);
@@ -74,23 +74,16 @@ function verifyImported(run,raw,slot,root){
   assert.equal(n,N_COUNT);assert.equal(p,P_COUNT);assert.equal(changed,1);assert.equal(numeric,tags.size);
   return {N:n,P:p,numeric,actions:actions.length,changed};
 }
-// R2 observed that pc3Materialize validates the full reachable # twice.
-// Keep original locality hypothesis explicitly false; separately verify the
-// source-derived cost decomposition frozen before P04 execution.
-function verifyMeasuredCounts(actual,control,phase){
-  const dN=N_COUNT-31,dP=P_COUNT-30;
-  const predicted=structuredClone(control);
-  predicted.mo.pointReads+=2*dN;
-  predicted.mo.incidenceReads+=4*dN;
-  predicted.mo.relationRecordsRead+=4*dP;
-  const delta={pointReads:actual.mo.pointReads-control.mo.pointReads,
-    incidenceReads:actual.mo.incidenceReads-control.mo.incidenceReads,
-    relationRecordsRead:actual.mo.relationRecordsRead-control.mo.relationRecordsRead};
-  const originalLocality=JSON.stringify(actual)===JSON.stringify(control);
-  assert.equal(originalLocality,false);
-  assert.deepEqual(actual,predicted);
-  console.log("S5B2c "+phase+" LOCALITY FALSE / ACCOUNTING EXACT",JSON.stringify({delta,control,actual}));
-  return {originalLocality,delta,accountingExact:true};
+// Restore the original locality gate; count certificate preparation and
+// maintenance separately so moving work to entry is not hidden.
+function verifyMeasuredCounts(actual,control,admission,controlAdmission,phase){
+  assert.deepEqual(actual,control);
+  assert.deepEqual(admission.hot,controlAdmission.hot);
+  assert.ok(admission.seed.nodes>=N_COUNT);
+  assert.ok(admission.seed.edges>=P_COUNT);
+  assert.ok(admission.hot.nodes<1000&&admission.hot.edges<1000);
+  console.log("S5B2c "+phase+" LOCALITY EXACT",JSON.stringify({actual,admission,controlAdmission}));
+  return {originalLocality:true,accountingExact:true,admissionLocality:true};
 }
 function verifyWarm(before,after,slot){
   const a=before.state.mo,b=after.state.mo;
@@ -133,10 +126,15 @@ try{
   assert.equal(digest(input),inputHash);
   assert.equal(event(cold.committedTrace,"host.load").filter(e=>e.name==="#"&&e.status==="OK").length,1);
   const traceBytes=Buffer.byteLength(JSON.stringify(cold.attemptedTrace));
+  const coldAdmission=admissionCounts(cold);
+  // One cold certificate construction of the loaded tree, not two full
+  // projections. Nonstructural runtime records add bounded overhead.
+  assert.ok(coldAdmission.hot.edges<=P_COUNT+2000);
+  assert.ok(coldAdmission.hot.nodes<=N_COUNT+2000);
   console.log("S5B2c P02 COLD EXACT",JSON.stringify({imported,sessionN:cold.session.state.mo.nodes.size,sessionP:cold.session.state.mo.relations.size,
     setupMs:ms(admitted-start),executionMs:ms(executed-t),observationMs:ms(performance.now()-executed),
     traceBytes,traceEvents:cold.attemptedTrace.length,executionPeakRSSKiB:coldRSS,maxRSSKiB:rss(),
-    accounting:cold.backendAccounting,fuel:event(cold.committedTrace,"execution-accounting")[0],referenceFull:"NOT_RUN"}));
+    accounting:cold.backendAccounting,admission:coldAdmission,fuel:event(cold.committedTrace,"execution-accounting")[0],referenceFull:"NOT_RUN"}));
   const warmInput=cold.session;cold=null;input=null;gc();
   phase="P03 warm execution";
   const warmHash=digest(warmInput);gc();
@@ -152,10 +150,11 @@ try{
   phase="P03 warm local counts";
   const warmCounts=localCounts(warm);
   console.log("S5B2c P03 measured counts",JSON.stringify(warmCounts));
-  const warmCost=verifyMeasuredCounts(warmCounts,control.warm,"P03");
+  const warmAdmission=admissionCounts(warm);
+  const warmCost=verifyMeasuredCounts(warmCounts,control.warm,warmAdmission,control.warmAdmission,"P03");
   console.log("S5B2c P03 WARM EXACT",JSON.stringify({preserved,executionMs:ms(wend-wstart),observationMs:ms(performance.now()-wend),
     executionPeakRSSKiB:warmRSS,maxRSSKiB:rss(),traceBytes:Buffer.byteLength(JSON.stringify(warm.attemptedTrace)),
-    traceEvents:warm.attemptedTrace.length,localCounts:warmCounts,cost:warmCost,localCountsMatchControl:false,referenceFull:"NOT_RUN"}));
+    traceEvents:warm.attemptedTrace.length,localCounts:warmCounts,cost:warmCost,localCountsMatchControl:true,admission:warmAdmission,referenceFull:"NOT_RUN"}));
   warm=null;gc();
   phase="P04 late rollback";
   const fail=failureInput(warmInput),before=digest(fail);gc();
@@ -164,13 +163,14 @@ try{
   verifyEffects(rejected,null,slot);verifyNoReload(rejected);assert.strictEqual(rejected.session,fail);
   assert.equal(digest(rejected.session),before);assert.equal(digest(warmInput),warmHash);
   phase="P04 rollback local counts";
-  const rollbackCounts=localCounts(rejected);console.log("S5B2c P04 measured counts",JSON.stringify(rollbackCounts));const rollbackCost=verifyMeasuredCounts(rollbackCounts,control.rollback,"P04");
+  const rollbackCounts=localCounts(rejected);console.log("S5B2c P04 measured counts",JSON.stringify(rollbackCounts));const rollbackAdmission=admissionCounts(rejected);
+  const rollbackCost=verifyMeasuredCounts(rollbackCounts,control.rollback,rollbackAdmission,control.rollbackAdmission,"P04");
   console.log("S5B2c P04 ROLLBACK EXACT",JSON.stringify({diagnostic:rejected.diagnostic,committedEvents:0,
     executionMs:ms(fend-fstart),observationMs:ms(performance.now()-fend),executionPeakRSSKiB:failRSS,maxRSSKiB:rss(),
     traceBytes:Buffer.byteLength(JSON.stringify(rejected.attemptedTrace)),traceEvents:rejected.attemptedTrace.length,
-    localCounts:rollbackCounts,cost:rollbackCost,localCountsMatchControl:false,referenceFull:"NOT_RUN"}));
-  console.log("S5B2c P05 ACCOUNTING EXPLAINED / LOCALITY NOT ESTABLISHED",JSON.stringify({node:process.version,maxRSSKiB:rss(),fullReference:"NOT_RUN",
-    historicalProgramExecution:"NOT_RUN",tracePolicy:"FULL",resourceLimits:"UNCHANGED",locality:"FALSE",S5C:"HOLD_AUTHOR_DECISION"}));
+    localCounts:rollbackCounts,cost:rollbackCost,localCountsMatchControl:true,admission:rollbackAdmission,referenceFull:"NOT_RUN"}));
+  console.log("S5B2c P05 ACCOUNTING AND LOCALITY EXACT",JSON.stringify({node:process.version,maxRSSKiB:rss(),fullReference:"NOT_RUN",
+    historicalProgramExecution:"NOT_RUN",tracePolicy:"FULL",resourceLimits:"UNCHANGED",locality:"EXACT_SCOPED",S5C:"HOLD_AUTHOR_ACCEPTANCE"}));
 }catch(e){
   console.error("S5B2c FAILED",JSON.stringify({phase,diagnostic:e?.diagnostic??e?.code??e?.name??"UNKNOWN"}));
   // A sanitized assertion location is sufficient; never log raw values.
