@@ -1,4 +1,5 @@
 import {
+  beginMOTransaction,
   Key,
   N,
   P,
@@ -14,6 +15,7 @@ import {
   serializeLosslessMO,
   validateMOState
 } from "../../src/mo-core.js";
+import { projectPlainJSONTransaction } from "../../src/mo-json.js";
 
 const FRAME_ROLES = Object.freeze(["E", "O", "R", "S"]);
 const ROOT_TO_ROLE = Object.freeze({ ent: "E", obj: "O", rel: "R", sub: "S" });
@@ -197,13 +199,18 @@ export function validateE1State(state) {
   return true;
 }
 
+function checkedFrame(state,{id,parent=null,E,O,R,S}){
+  freshFrameId(state,id);
+  if(parent!==null)frameRecord(state,parent);
+  const roles={E,O,R,S};
+  for(const role of FRAME_ROLES)relationSlot(state,roles[role]);
+  return {id,parent,roles};
+}
 export function createFrame(state, { id, parent = null, E, O, R, S }) {
   return transition(state, () => {
-    freshFrameId(state, id);
-    if (parent !== null) frameRecord(state, parent);
-    const roles = { E, O, R, S };
-    for (const role of FRAME_ROLES) relationSlot(state, roles[role]);
-    const next = addFrameUnchecked(state, { id, parent, roles });
+    const frame=checkedFrame(state,{id,parent,E,O,R,S});
+    const {roles}=frame;
+    const next = addFrameUnchecked(state, frame);
     return {
       state: next,
       outcome: { status: "OK", diagnostic: null, semanticChange: true, frame: id },
@@ -517,5 +524,175 @@ export function deserializeE1State(value) {
   validateE1State(state);
   return state;
 }
+
+
+/** PC3-S5B2a: private MO + live E1 frame transaction.
+ * Only runtime-boundary operations are admitted; no dispatcher or H semantics.
+ */
+class ReversibleE1Transaction {
+  #mo;#frames;#used;#order=new Map();#next=0;
+  #reverse=new Map();#children=new Map();
+  #journal=[];#marks=[];#closed=false;#view;
+  #counts={fullE1Validations:1,frameClones:1,frameReads:0,roleQueries:0,childQueries:0,roleOccurrencesRead:0,childrenRead:0,roleChecks:0,frameUndo:0,snapshots:0};
+  constructor(state){
+    validateE1State(state);
+    this.#mo=beginMOTransaction(state.mo);
+    this.#frames=cloneFrames(state.frames);this.#used=new Set(state.usedFrames);
+    for(const [id,f] of this.#frames){this.#order.set(id,this.#next++);this.#index(f,true);}
+    this.#view={frames:this.#frames,usedFrames:this.#used,mo:{relations:{get:id=>this.#mo.readRelation(id)}}};
+  }
+  #open(){if(this.#closed)throw new Error("E1_TRANSACTION_CLOSED");}
+  #index(f,add){
+    const edit=(map,key,id)=>{
+      if(add){if(!map.has(key))map.set(key,new Set());map.get(key).add(id);}
+      else{const bucket=map.get(key);bucket.delete(id);if(!bucket.size)map.delete(key);}
+    };
+    if(f.parent!==null)edit(this.#children,f.parent,f.id);
+    // One membership per frame/slot; roles are expanded in canonical order.
+    for(const slot of new Set(FRAME_ROLES.map(role=>f.roles[role])))edit(this.#reverse,slot,f.id);
+  }
+  #raw(id,frame,rank){
+    const old=this.#frames.get(id);
+    if(old)this.#index(old,false);
+    if(frame){this.#frames.set(id,frame);this.#order.set(id,rank);this.#index(frame,true);}
+    else{this.#frames.delete(id);this.#order.delete(id);}
+  }
+  #write(id,frame){
+    const old=this.#frames.get(id),rank=this.#order.get(id),usedAdded=!!frame&&!this.#used.has(id);
+    this.#journal.push({id,old,rank,usedAdded});
+    if(usedAdded)this.#used.add(id);
+    this.#raw(id,frame,frame?(rank??this.#next++):undefined);
+    this.#discard();
+  }
+  #discard(){if(!this.#marks.length)this.#journal.length=0;}
+  #ordered(ids){return [...ids].sort((a,b)=>this.#order.get(a)-this.#order.get(b));}
+  #occurrences(slot){
+    const out=[];
+    for(const id of this.#ordered(this.#reverse.get(slot)??[]))
+      for(const role of FRAME_ROLES)if(this.#frames.get(id).roles[role]===slot)out.push({frame:id,role});
+    return out;
+  }
+  #rejected(error){
+    if(!(error instanceof E1Reject))throw error;
+    return {outcome:{status:"REJECT",diagnostic:error.diagnostic,semanticChange:false},trace:[]};
+  }
+  createFrame(arg){
+    this.#open();
+    try{
+      const f=checkedFrame(this.#view,arg);
+      this.#write(f.id,f);
+      return {outcome:{status:"OK",diagnostic:null,semanticChange:true,frame:f.id},
+        trace:[{op:"createFrame",id:f.id,parent:f.parent,roles:{...f.roles}}]};
+    }catch(error){return this.#rejected(error);}
+  }
+  retireFrame(id){
+    this.#open();
+    try{
+      const f=this.#frames.get(id);
+      if(!f)rejectE1("MISSING_FRAME");
+      if(this.#children.has(id))rejectE1("FRAME_ACTIVE_CHILD");
+      this.#write(id,undefined);
+      return {outcome:{status:"OK",diagnostic:null,semanticChange:true},
+        trace:[{op:"frame-exit",id,parent:f.parent,roles:{...f.roles},status:"OK"}]};
+    }catch(error){return this.#rejected(error);}
+  }
+  #checkAffected(actions,steps){
+    // Only death or rebinding can make an already valid role invalid.
+    // R0 has succeeded in full before checking any E1 role.
+    const slots=new Set();
+    for(let i=0;i<steps.length;i++){
+      for(const id of steps[i].dead.P)slots.add(id);
+      if(actions[i].op==="rebindRelation")slots.add(actions[i].id);
+    }
+    const affected=new Set();
+    for(const slot of slots)for(const id of this.#reverse.get(slot)??[])affected.add(id);
+    for(const id of this.#ordered(affected)){
+      const f=this.#frames.get(id);
+      for(const role of FRAME_ROLES)if(slots.has(f.roles[role])){
+        this.#counts.roleChecks++;
+        relationSlot(this.#view,f.roles[role]);
+      }
+    }
+  }
+  #boundary(actions,single){
+    this.#open();const mark=this.#mo.savepoint();
+    let result,active=true;
+    const rollback=()=>{this.#mo.rollback(mark);active=false;};
+    try{
+      result=single?this.#mo.apply(actions[0]):this.#mo.applyBatch(actions);
+      if(result.admission!=="ADMITTED"||result.outcome.status!=="OK"){rollback();return result;}
+      this.#checkAffected(actions,single?[result]:result.steps);
+      this.#mo.release(mark);active=false;return result;
+    }catch(error){
+      if(active)rollback();
+      if(!(error instanceof E1Reject))throw error;
+      const outcome={status:"REJECT",diagnostic:error.diagnostic};
+      if(single)return {admission:"ADMITTED",boundary:"E1",outcome:{...outcome,return:null,semanticChange:false},born:{N:[],P:[]},dead:{N:[],P:[]}};
+      return {admission:"ADMITTED",boundary:"E1",outcome,attempted:result.attempted,committed:0,rejectedAt:null,refusedAt:null,steps:[]};
+    }
+  }
+  apply(action){return this.#boundary([action],true);}
+  applyBatch(actions){return this.#boundary(actions,false);}
+  savepoint(){
+    this.#open();const token=Object.freeze({}),mo=this.#mo.savepoint();
+    this.#marks.push({token,mo,offset:this.#journal.length,next:this.#next});return token;
+  }
+  #top(token){
+    this.#open();const m=this.#marks.at(-1);
+    if(!m||m.token!==token)throw new Error("E1_SAVEPOINT_ORDER");
+    return m;
+  }
+  rollback(token){
+    const m=this.#top(token);this.#mo.rollback(m.mo);
+    for(let i=this.#journal.length-1;i>=m.offset;i--){
+      const entry=this.#journal[i];
+      this.#raw(entry.id,entry.old,entry.rank);
+      if(entry.usedAdded)this.#used.delete(entry.id);
+      this.#counts.frameUndo++;
+    }
+    this.#journal.length=m.offset;this.#next=m.next;
+    this.#marks.pop();this.#discard();
+  }
+  release(token){const m=this.#top(token);this.#mo.release(m.mo);this.#marks.pop();this.#discard();}
+  readFrame(id){
+    this.#open();this.#counts.frameReads++;
+    const f=this.#frames.get(id);return f?frameClone(f):undefined;
+  }
+  hasUsedFrame(id){this.#open();return this.#used.has(id);}
+  roleOccurrences(slot){
+    this.#open();this.#counts.roleQueries++;
+    const out=this.#occurrences(slot);this.#counts.roleOccurrencesRead+=out.length;return out;
+  }
+  children(parent){
+    this.#open();this.#counts.childQueries++;
+    const out=this.#ordered(this.#children.get(parent)??[]);this.#counts.childrenRead+=out.length;return out;
+  }
+  readNode(id){this.#open();return this.#mo.readNode(id);}
+  readRelation(id){this.#open();return this.#mo.readRelation(id);}
+  hasUsed(ep){this.#open();return this.#mo.hasUsed(ep);}
+  readRoots(){this.#open();return this.#mo.readRoots();}
+  atCoordinate(owner,label){this.#open();return this.#mo.atCoordinate(owner,label);}
+  outgoing(ep){this.#open();return this.#mo.outgoing(ep);}
+  incoming(ep){this.#open();return this.#mo.incoming(ep);}
+  projectPlainJSON(root){this.#open();return projectPlainJSONTransaction(this.#mo,root);}
+  #snapshot(mo){
+    const frames=new Map(this.#ordered(this.#frames.keys()).map(id=>[id,frameClone(this.#frames.get(id))]));
+    const state={mo,frames,usedFrames:new Set(this.#used)};
+    validateE1State(state);this.#counts.fullE1Validations++;this.#counts.snapshots++;return state;
+  }
+  snapshot(){this.#open();return this.#snapshot(this.#mo.snapshot());}
+  accounting(){
+    this.#open();return {...this.#counts,frames:this.#frames.size,usedFrames:this.#used.size,
+      reverseBuckets:this.#reverse.size,childBuckets:this.#children.size,frameJournalRecords:this.#journal.length,
+      openSavepoints:this.#marks.length,mo:this.#mo.accounting()};
+  }
+  finish(){
+    this.#open();if(this.#marks.length)throw new Error("E1_SAVEPOINT_ORDER");
+    const state=this.#snapshot(this.#mo.finish());this.#closed=true;
+    this.#frames.clear();this.#used.clear();this.#order.clear();this.#reverse.clear();this.#children.clear();this.#view=null;
+    return state;
+  }
+}
+export function beginE1Transaction(state){return new ReversibleE1Transaction(state);}
 
 export { Key, N, P, Role };
