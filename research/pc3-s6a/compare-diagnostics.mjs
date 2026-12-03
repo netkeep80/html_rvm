@@ -33,3 +33,23 @@ export function compareValues(expected,observed,{limit=20}={}){
  }
  check(expected,observed);return {compared,valueMismatch,mismatches};
 }
+
+// D01 candidate: classify only the two demonstrated legacy lifetime defects.
+// Preserve the raw comparison; independently derive the corrected reference.
+export function compareFilenameD01(expected,observed,stage,corpus){
+ const raw=compareValues(expected,observed);
+ const reject=()=>({raw,classified:0,unexplained:raw.valueMismatch});
+ const prefixKey=stage==="#/SaveFullReport2"?"FullReportNamePrefix":
+                 stage==="#/SaveShortReport2"?"ShortReportNamePrefix":null;
+ if(!prefixKey)return reject();
+ const prefix=corpus?.config?.[prefixKey],delim=corpus?.FileNameSplitter,postfix=corpus?.config?.ReportNamePostfix;
+ if(typeof prefix!=="string"||prefix.length===0||typeof delim!=="string"||typeof postfix!=="string")return reject();
+ const suffix=delim+postfix,full=prefix+suffix;
+ if(expected?.R?.FileInfo?.FileName!==suffix||observed?.R?.FileInfo?.FileName!==full||
+    raw.valueMismatch!==1||JSON.stringify(raw.mismatches[0]?.path)!==JSON.stringify(["R","FileInfo","FileName"])||
+    raw.mismatches[0]?.reason!=="value")return reject();
+ const reference={...expected,R:{...expected.R,FileInfo:{...expected.R.FileInfo,FileName:full}}};
+ const corrected=compareValues(reference,observed);
+ if(corrected.valueMismatch!==0||corrected.compared!==raw.compared)return reject();
+ return {raw,classified:1,unexplained:0,corrected};
+}

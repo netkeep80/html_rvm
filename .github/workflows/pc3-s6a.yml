@@ -54,7 +54,7 @@ jobs:
           test -s "$W/new.json"
           bash research/pc3-s6a/old-stage.sh .pc3/legacy "$W/old"
           node research/pc3-s6a/filename-evidence.mjs "$W/old" "$W/new.json" "$W/new-corpus/#.json"
-          node research/pc3-s6a/compare.mjs "$W/old" "$W/new.json" "$W/fs-delta.json"
+          node research/pc3-s6a/compare.mjs "$W/old" "$W/new.json" "$W/fs-delta.json" "$W/new-corpus/#.json"
   filename-lifetime:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

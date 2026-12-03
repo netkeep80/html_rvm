@@ -1,6 +1,6 @@
 format: repo-guard/requirement-v1
 id: HRVM-MO-PC3-S6A-001
-normative: "### HRVM-MO-PC3-S6A-001 — PC3 S6a MUST admit monotonic microsecond clock observations only by explicit deadline-worker opt-in, forbid clock reads during H proofs and iterator capabilities, preserve signed numeric metadata and exact rollback, and establish full original performance.json parity against native historical execution before claiming closure."
+normative: "### HRVM-MO-PC3-S6A-001 — PC3 S6a MUST admit monotonic microsecond clock observations only by explicit deadline-worker opt-in, forbid clock reads during H proofs and iterator capabilities, preserve signed numeric metadata and exact rollback, and establish original performance.json functional equivalence against native historical execution, retaining raw differences and requiring explicit author acceptance of any separately demonstrated intentional correction before claiming closure."
 lifecycle: { accepted: false, current: false, published: false }
 relations:
   - predicates: [ derives_from ]
