@@ -10,6 +10,7 @@ function patch(anchor,replacement){
 const helpers=`import {writeSync as s5c2TelemetryWrite} from "node:fs";
 const s5c2TelemetryStart=performance.now();
 let s5c2TelemetryLast=s5c2TelemetryStart,s5c2TelemetryPreviousOps=0,s5c2TelemetryStage="entry";
+let s5c2CapabilityProved=0,s5c2CapabilityFallback=0;
 function s5c2Telemetry(tx,event,stage){
   const budget=tx.executionBudget;
   if(!budget?.timed||!budget.countOperations)return;
@@ -23,6 +24,7 @@ function s5c2Telemetry(tx,event,stage){
     realOperations:budget.operations-budget.probeFuel,probeOperations:budget.probeFuel,
     probe:!!tx.isProbe,multiHDepth:tx.multiHDepth??0,
     currentTraceEvents:tx.attemptedTrace.length,
+    capabilityAdmissionProved:s5c2CapabilityProved,capabilityAdmissionFallback:s5c2CapabilityFallback,
     localMaterialized:tx.materializationLimit-tx.materializationRemaining,
     probeMaterialized:budget.probeMaterialized,
     rssKiB:Math.round(memory.rss/1024),heapUsedKiB:Math.round(memory.heapUsed/1024)};
@@ -38,4 +40,6 @@ const address='    record(tx, { op: "exec-address", frame: frameId, address: nam
 patch(address,address+'\n    if(!tx.isProbe&&(name==="#/CalculateMeanValues"||name==="#/CalculateTotalValues"))s5c2Telemetry(tx,"stage-enter",name);');
 const accounting='function recordS4Accounting(tx,status) {\n  if(tx.profile!==EXEC_PROFILE_PC3_S4)return;';
 patch(accounting,accounting+'\n  s5c2Telemetry(tx,status==="OK"?"execution-ok":"execution-reject");');
+const admission="  const value=admission?undefined:projectValue(tx,owner,tx.profile===EXEC_PROFILE_PC3_S4);";
+patch(admission,`  if(tx.capability){if(admission)s5c2CapabilityProved++;else s5c2CapabilityFallback++;}\n`+admission);
 writeFileSync(path,helpers+source);

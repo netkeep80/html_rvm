@@ -747,9 +747,11 @@ function pc3Reserve(tx, count) {
 
 function pc3Materialize(tx, slot, label, ancestors = [], getOnly = false) {
   const owner = readRelation(tx, slot).target;
-  // Positive-only admission proof; the original value visitor remains
-  // the diagnostic authority for uncertified states and capability reads.
-  const admission=tx.backend&&tx.profile===EXEC_PROFILE_PC3_S4&&!tx.capability
+  // R5: positive structural admission is independent of descendant read
+  // capabilities (R3). readRelation above guards the actual root; the
+  // selected member below is guarded too. Failed proofs still use the
+  // original full projection and preserve diagnostic precedence.
+  const admission=tx.backend&&tx.profile===EXEC_PROFILE_PC3_S4
     ?tx.backend.readJSONAdmission(owner):null;
   const value=admission?undefined:projectValue(tx,owner,tx.profile===EXEC_PROFILE_PC3_S4);
   const array=admission?admission.kind==="array":Array.isArray(value);
