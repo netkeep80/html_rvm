@@ -1,0 +1,13 @@
+format: repo-guard/requirement-v1
+id: HRVM-MO-PC3-S5C1-001
+normative: "### HRVM-MO-PC3-S5C1-001 — PC3 S5C.1 MUST execute the actual pinned CalculateMeanValues stage on the full historical registry with declared existing resource limits, record actual diagnostic or result and exact rollback, and distinguish measurement from stage parity; subsequent historical stages require genuine prior output."
+lifecycle: { accepted: false, current: false, published: false }
+relations:
+  - predicates: [ derives_from ]
+    target: { kind: requirement, id: HRVM-MO-PC3-S5B2C-001 }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc3-s5c1/README.md" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s5c1/first-stage.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: ".github/workflows/pc3-s5c1.yml" }
