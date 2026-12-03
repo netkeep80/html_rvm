@@ -1,7 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {N,P,Key,Index,Role,Tag,createMOState,executeMO,executeMOAtomically,serializeLosslessMO,validateMOState,beginMOTransaction,sameEndpoint} from "../src/mo-core.js";
+import {pathToFileURL} from "node:url";
+import {N,P,Key,Index,Role,Tag,createMOState,executeMO as currentExecuteMO,executeMOAtomically as currentExecuteMOAtomically,serializeLosslessMO,validateMOState,beginMOTransaction,sameEndpoint} from "../src/mo-core.js";
 
+const pinned=process.env.PC3_S5B1_REFERENCE ? await import(pathToFileURL(process.env.PC3_S5B1_REFERENCE).href) : null;
+if(pinned)console.log("S5B1 exact accepted BASE reference loaded");
+const executeMO=pinned?.executeMO??currentExecuteMO;
+const executeMOAtomically=pinned?.executeMOAtomically??currentExecuteMOAtomically;
 const n=(id,kind="null",payload=null)=>({op:"createNode",id,kind,payload});
 const p=(id,owner,label,target=null)=>({op:"createRelation",id,owner,label,target});
 const roots=(...roots)=>({op:"setRoots",roots});
@@ -25,6 +30,11 @@ function verifyIndex(tx,s){
 function step(tx,s,action,checkIndex=false){
   const before=serializeLosslessMO(s),old=executeMO(s,action),got=tx.apply(action);
   assert.equal(got.admission,"ADMITTED");
+  if(pinned){
+    const current=currentExecuteMO(s,action);
+    for(const k of ["outcome","born","dead","persistence"])assert.deepEqual(current[k],old[k],k);
+    exactState(current.state,old.state);
+  }
   for(const k of ["outcome","born","dead"])assert.deepEqual(got[k],old[k],JSON.stringify(action));
   assert.equal(serializeLosslessMO(s),before);
   exactState(tx.snapshot(),old.state);
@@ -75,6 +85,11 @@ test("S5B1 B05 atomic batch refusal and rollback",()=>{
   let s=initial(),tx=beginMOTransaction(s);
   for(const actions of [[n("new"),p("new",N("a"),Key("new"),N("new")),delP("other")],[delP("new"),delN("new"),n("b")],[],[rebind("a",N("free")),roots(N("c"))]]){
     const old=executeMOAtomically(s,actions),got=tx.applyBatch(actions);
+    if(pinned){
+      const current=currentExecuteMOAtomically(s,actions);
+      for(const k of ["outcome","born","dead","persistence","trace"])assert.deepEqual(current[k],old[k],k);
+      exactState(current.state,old.state);
+    }
     assert.equal(got.admission,"ADMITTED");assert.equal(got.outcome.status,old.outcome.status);
     assert.equal(got.outcome.diagnostic,old.outcome.diagnostic);
     assert.equal(got.committed,old.outcome.status==="OK"?actions.length:0);
