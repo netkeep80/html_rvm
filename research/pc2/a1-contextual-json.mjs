@@ -44,6 +44,26 @@ const S3_PRIMITIVES = new Set(["*", "-", ":", "sqrt", "sum", "==", "!=", ">", "&
 const isA2Family = profile => profile === EXEC_PROFILE_A2 || isPC3(profile);
 const S2_CONDITIONALS = new Set(["then", "else", "if_rel_then_obj_else_sub"]);
 const MATERIALIZATION_LIMIT = 4096;
+const MAX_S5C_FUEL = 1048576;
+const MAX_S5C_MATERIALIZATION = 262144;
+// Cumulative budgets only. The existing per-coordinate/shape bounds remain
+// MATERIALIZATION_LIMIT, including sequence, union and foreign growth grants.
+function admitResourceProfile(value,backend){
+  if(value===undefined)return {fuel:DEFAULT_EXECUTION_FUEL,materialization:MATERIALIZATION_LIMIT};
+  if(backend!=="indexed")return null;
+  try{
+    if(!value||typeof value!=="object")return null;
+    const proto=Object.getPrototypeOf(value);
+    if(proto!==Object.prototype&&proto!==null)return null;
+    const keys=Reflect.ownKeys(value);
+    if(keys.length!==2||!keys.includes("fuel")||!keys.includes("materialization"))return null;
+    const f=Object.getOwnPropertyDescriptor(value,"fuel"),m=Object.getOwnPropertyDescriptor(value,"materialization");
+    if(!f||!m||!Object.hasOwn(f,"value")||!Object.hasOwn(m,"value"))return null;
+    if(!Number.isSafeInteger(f.value)||f.value<1||f.value>MAX_S5C_FUEL||
+       !Number.isSafeInteger(m.value)||m.value<1||m.value>MAX_S5C_MATERIALIZATION)return null;
+    return {fuel:f.value,materialization:m.value};
+  }catch{return null;}
+}
 
 export class PC2A1Reject extends Error {
   constructor(diagnostic, message = diagnostic) {
@@ -159,7 +179,7 @@ function cloneCapability(capability) {
   };
 }
 
-function beginTransaction(session, { profile = EXEC_PROFILE_A1, backend = "reference" } = {}) {
+function beginTransaction(session, { profile = EXEC_PROFILE_A1, backend = "reference", resources={fuel:DEFAULT_EXECUTION_FUEL,materialization:MATERIALIZATION_LIMIT} } = {}) {
   const tx = {
     ...(backend==="indexed"?beginIndexedSession(session):cloneSession(session)),
     attemptedTrace: [],
@@ -168,10 +188,11 @@ function beginTransaction(session, { profile = EXEC_PROFILE_A1, backend = "refer
     capability: null,
     ...(profile === EXEC_PROFILE_PC3_S4 ? {shapeDependencies:[]} : {})
   };
-  if (isA2Family(profile)) tx.executionBudget = { remaining: DEFAULT_EXECUTION_FUEL,
+  if (isA2Family(profile)) tx.executionBudget = { remaining: resources.fuel, limit:resources.fuel,
+    ...(resources.timed ? {timed:true,countOperations:resources.countOperations,operations:0} : {}),
     ...(profile === EXEC_PROFILE_PC3_S4 ? {probeFuel:0,probeMaterialized:0} : {}) };
   else tx.executionFuel = DEFAULT_EXECUTION_FUEL;
-  if (isPC3(profile)) tx.materializationRemaining = MATERIALIZATION_LIMIT;
+  if (isPC3(profile)){tx.materializationLimit=resources.materialization;tx.materializationRemaining=resources.materialization;}
   return tx;
 }
 
@@ -186,7 +207,7 @@ function beginProbeTransaction(tx) {
   };
   if (tx.executionBudget) probe.executionBudget = tx.executionBudget;
   else probe.executionFuel = tx.executionFuel;
-  if (isPC3(tx.profile)) probe.materializationRemaining = tx.materializationRemaining;
+  if (isPC3(tx.profile)){probe.materializationLimit=tx.materializationLimit;probe.materializationRemaining=tx.materializationRemaining;}
   return probe;
 }
 
@@ -1647,6 +1668,11 @@ function executePreparedBranch(tx, frameId, prepared) {
 }
 
 function consumeExecutionFuel(tx, frameId, slot) {
+  const budget=tx.executionBudget;
+  if(budget?.timed){
+    if(budget.countOperations){budget.operations++;if(tx.isProbe)budget.probeFuel++;}
+    return;
+  }
   const remaining = tx.executionBudget ? tx.executionBudget.remaining : tx.executionFuel;
   if (!Number.isInteger(remaining) || remaining <= 0) {
     record(tx, {
@@ -2227,22 +2253,29 @@ export function executePC3S3(session, {entry} = {}) {
 }
 
 // S4 is isolated until the complete H/get/native-corpus gates pass.
-export function executePC3S4(session, {entry, growthGrant,backend="reference"} = {}) {
-  return executeA2Family(session, entry, EXEC_PROFILE_PC3_S4, growthGrant,backend);
+export function executePC3S4(session, {entry, growthGrant,backend="reference",resourceProfile} = {}) {
+  return executeA2Family(session, entry, EXEC_PROFILE_PC3_S4, growthGrant,backend,resourceProfile);
+}
+
+// Internal entry for the isolated deadline worker. Do not call synchronously
+// from a host that needs cancellation. No operation-count rejection.
+export function executePC3S4DeadlineCore(session,{growthGrant,materialization=4096,countOperations=false}={}){
+  if(!Number.isSafeInteger(materialization)||materialization<1||materialization>MAX_S5C_MATERIALIZATION||typeof countOperations!=="boolean")
+    return {session,result:null,resultSlot:null,hostFrame:null,diagnostic:"INVALID_RESOURCE_PROFILE",attemptedTrace:[],committedTrace:[]};
+  return executeA2Family(session,"EXEC",EXEC_PROFILE_PC3_S4,growthGrant,"indexed",undefined,{fuel:null,materialization,timed:true,countOperations});
 }
 
 function recordS4Accounting(tx,status) {
   if(tx.profile!==EXEC_PROFILE_PC3_S4)return;
   const budget=tx.executionBudget;
   record(tx,{op:"execution-accounting",status,
-    fuelLimit:DEFAULT_EXECUTION_FUEL,fuelUsed:DEFAULT_EXECUTION_FUEL-budget.remaining,
-    probeFuel:budget.probeFuel,realFuel:DEFAULT_EXECUTION_FUEL-budget.remaining-budget.probeFuel,
-    materializationLimit:MATERIALIZATION_LIMIT,
-    materialized:MATERIALIZATION_LIMIT-tx.materializationRemaining,
+    ...(budget.timed?{fuelLimit:null,fuelUsed:budget.countOperations?budget.operations:null,probeFuel:budget.countOperations?budget.probeFuel:null,realFuel:budget.countOperations?budget.operations-budget.probeFuel:null}:{fuelLimit:budget.limit,fuelUsed:budget.limit-budget.remaining,probeFuel:budget.probeFuel,realFuel:budget.limit-budget.remaining-budget.probeFuel}),
+    materializationLimit:tx.materializationLimit,
+    materialized:tx.materializationLimit-tx.materializationRemaining,
     probeMaterialized:budget.probeMaterialized});
 }
 
-function executeA2Family(session, entry, profile, growthGrant,backend="reference") {
+function executeA2Family(session, entry, profile, growthGrant,backend="reference",resourceProfile,deadlineResources) {
   if(backend!=="reference"&&backend!=="indexed"){
     return {session,result:null,resultSlot:null,hostFrame:null,diagnostic:"INVALID_EXECUTION_BACKEND",attemptedTrace:[],committedTrace:[]};
   }
@@ -2258,7 +2291,9 @@ function executeA2Family(session, entry, profile, growthGrant,backend="reference
     };
   }
 
-  const tx = beginTransaction(session, { profile,backend });
+  const resources=deadlineResources??admitResourceProfile(resourceProfile,backend);
+  if(!resources)return {session,result:null,resultSlot:null,hostFrame:null,diagnostic:"INVALID_RESOURCE_PROFILE",attemptedTrace:[],committedTrace:[]};
+  const tx = beginTransaction(session, { profile,backend,resources });
   try {
     if (isS3Family(profile) && !tx.numericTags) reject("NUMERIC_METADATA_REQUIRED");
     if (profile === EXEC_PROFILE_PC3_S4 && growthGrant !== undefined) {
