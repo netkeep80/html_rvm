@@ -1,4 +1,4 @@
-import { executePC2A2, snapshotPC2A1Session } from "../research/pc2/a1-contextual-json.mjs";
+import { executePC2A2, snapshotPC2A1Session, createPC3S3Session, executePC3S4DeadlineCore } from "../research/pc2/a1-contextual-json.mjs";
 import { cloneStrictJSON } from "../src/strict-json.js";
 import { N,P,Role,createMOState,executeMO,executeMOAtomically,sameEndpoint } from "../src/mo-core.js";
 import { subjectivateNaturalJSON, objectivateNaturalJSON, stepNaturalJSON, reflectiveReplaceRole, instantiateNaturalEntity } from "../research/pc1/j1-natural-json.mjs";
@@ -68,6 +68,26 @@ export function comparePC2Examples(){
   return {name,result:run?.result??null,diagnostic:s.diagnostic,metrics:run?.metrics??null,
    filters:run?.trace.filter(e=>e.op==="iterator-exit").map(e=>e.result)??[]};
  });
+}
+// Fixed research examples: no source/editor/session adoption, no hidden lowering.
+export function comparePC4Examples(){
+ const wrap=a=>({$ref:a}),literal={A:7,$obj:wrap("$ent/A"),$rel:"="};
+ const examples=[
+  ["B39","all roles",{A:7,k:"=",$obj:wrap("$ent/A"),$rel:wrap("$ent/k"),$sub:wrap("$rel/out")},{A:7,k:"=",$objref:"$ent/A",$relref:"$ent/k",$subref:"$rel/out"}],
+  ["B01","caller",{body:11,$rel:[{body:22,$rel:wrap("$ent/body")}]},{body:11,$rel:[{body:22,$relref:"$ent/body"}]}],
+  ["B02","child",{body:11,$rel:[{body:22,$rel:"$ent/body"}]},{body:11,$rel:[{body:22,$rel:"$ent/body"}]}],
+  ["B40","literal descriptor",literal,literal],
+  ["B20","conflict",{$obj:null,$objref:null,$rel:null,$relref:null,$sub:null,$subref:null},{$obj:null,$objref:null,$rel:null,$relref:null,$sub:null,$subref:null}]
+ ];
+ function run(source,c2){
+  const input=createPC3S3Session(source),before=snapshotPC2A1Session(input);
+  const out=executePC3S4DeadlineCore(input,c2?{pc4Profile:"role-forms-v1"}:{});
+  if(snapshotPC2A1Session(input)!==before||out.diagnostic&&(out.session!==input||out.committedTrace.length))throw Error("PC4_EXAMPLE_ATOMICITY");
+  return {profile:c2?"C2 role-forms-v1":"C0 PC3 default (current core)",source,
+   sourceBytes:new TextEncoder().encode(JSON.stringify(source)).length,result:out.result,diagnostic:out.diagnostic,
+   committedEvents:out.committedTrace.length,attemptedEvents:out.attemptedTrace.length};
+ }
+ return examples.map(([id,meaning,a,b])=>({id,meaning,C0:run(a,false),C2:run(b,true)}));
 }
 examples.ent_abc=null;
 examples["sharing + cycles"]=null;

@@ -1,0 +1,68 @@
+name: PC4 — C exact baseline comparison
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+    branches: [main]
+    paths:
+      - "research/pc4-c/**"
+      - "research/pc4-b2a/**"
+      - "research/pc4-b2b/manifest.json"
+      - "research/pc2/a1-contextual-json.mjs"
+      - "research/pc3-s6a/**"
+      - "research/pc3-s5c1/**"
+      - "research/pc3-s5c3/**"
+      - "research/pc1/**"
+      - "src/**"
+      - ".github/workflows/pc4-c.yml"
+permissions:
+  contents: read
+jobs:
+  direct:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 7af3cc71ecebaea340944ba734241b80dc1879f3
+          path: .pc4-baseline
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: netkeep80/jsonRVM
+          ref: 9d5f2000aba2c2ece0121f1d6bc84721a8728e7a
+          path: .pc4-legacy
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "24"
+      - name: Pinned lexical ledger and direct native MO comparison
+        run: |
+          set -euo pipefail
+          umask 077
+          ROOT="$PWD"
+          BASE="$ROOT/.pc4-baseline"
+          LEGACY="$ROOT/.pc4-legacy/modules/console/test"
+          test "$(git -C "$BASE" rev-parse HEAD)" = 7af3cc71ecebaea340944ba734241b80dc1879f3
+          test "$(git -C "$BASE" rev-parse HEAD^{tree})" = 3400af4e706da8c096bd84ddbfa57cd02b82c5ba
+          test "$(git -C .pc4-legacy rev-parse HEAD)" = 9d5f2000aba2c2ece0121f1d6bc84721a8728e7a
+          test "$(git -C .pc4-legacy rev-parse HEAD^{tree})" = 38c6093318d4367ccb844961c92af517901e602e
+          test "$(git -C .pc4-legacy rev-parse HEAD:modules/console/test)" = 91876c9162327a18748c9eb6758cad1fdeaba9c2
+          W="$(mktemp -d)"
+          trap 'rm -rf "$W"' EXIT
+          mkdir "$W/c0"
+          cp "$LEGACY/#.json" "$LEGACY/performance.json" "$W/c0/"
+          python3 research/pc4-b2a/migrate.py "$LEGACY" "$W/c2"
+          python3 research/pc4-c/ledger.py "$LEGACY" "$W/c2"
+          node --test tests/pc4-c.test.mjs
+          python3 research/pc3-oracle-a/fsdiff.py "$W/c0" "$W/c0-fs.json" before
+          (cd "$W/c0"; env -u HTML_RVM_PC4_PROFILE bash "$BASE/research/pc3-s6a/diagnose.sh" "$W/c0/#.json" "$W/c0/performance.json" "$W/c0.json" 1800000)
+          python3 research/pc3-oracle-a/fsdiff.py "$W/c0" "$W/c0-fs.json" after
+          mv "$W/fs-delta.json" "$W/c0-delta.json"
+          python3 research/pc3-oracle-a/fsdiff.py "$W/c2" "$W/c2-fs.json" before
+          (cd "$W/c2"; HTML_RVM_PC4_PROFILE=role-forms-v1 bash "$ROOT/research/pc3-s6a/diagnose.sh" "$W/c2/#.json" "$W/c2/performance.json" "$W/c2.json" 1800000)
+          python3 research/pc3-oracle-a/fsdiff.py "$W/c2" "$W/c2-fs.json" after
+          node research/pc4-c/direct.mjs "$W/c0.json" "$W/c2.json" "$W/c0-delta.json" "$W/fs-delta.json"
