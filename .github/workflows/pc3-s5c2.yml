@@ -1,0 +1,51 @@
+name: PC3 — S5C.2 actual historical stage feasibility
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+    branches: [main]
+    paths:
+      - "src/mo-core.js"
+      - "src/mo-json.js"
+      - "research/pc1/e1-witness.mjs"
+      - "research/pc2/a1-contextual-json.mjs"
+      - "research/pc3-s5c2/**"
+      - "research/pc3-s5c1/deadline.mjs"
+      - "research/pc3-oracle-a/**"
+      - ".github/workflows/pc3-s5c2.yml"
+permissions:
+  contents: read
+jobs:
+  historical-stage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: netkeep80/jsonRVM
+          ref: 9d5f2000aba2c2ece0121f1d6bc84721a8728e7a
+          path: .pc3/legacy
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "24"
+      - name: Pinned actual CalculateMeanValues -> CalculateTotalValues prefix
+        run: |
+          set -euo pipefail
+          test "$(git -C .pc3/legacy rev-parse HEAD)" = 9d5f2000aba2c2ece0121f1d6bc84721a8728e7a
+          test "$(git -C .pc3/legacy rev-parse HEAD^{tree})" = 38c6093318d4367ccb844961c92af517901e602e
+          test "$(git -C .pc3/legacy hash-object 'modules/console/test/#.json')" = 59e29c60fe8e12f484f2d5da53719c1de5eb3e6a
+          test "$(git -C .pc3/legacy hash-object modules/console/test/performance.json)" = a4d567df6de219db20d6e71739e2218292bcd097
+          umask 077
+          W="$(mktemp -d)"
+          trap 'rm -rf "$W"' EXIT
+          node --expose-gc --max-old-space-size=4096 research/pc3-s5c2/deadline-stage.mjs '.pc3/legacy/modules/console/test/#.json' .pc3/legacy/modules/console/test/performance.json "$W/new-stage.json" 600000
+          if test -s "$W/new-stage.json"; then
+            bash research/pc3-s5c2/old-stage.sh .pc3/legacy "$W/old-stage.json"
+            node research/pc3-s5c2/compare-stage.mjs "$W/old-stage.json" "$W/new-stage.json"
+          else
+            echo "S5C.2 MEASUREMENT ONLY — NO STAGE PARITY"
+          fi
