@@ -1,0 +1,3 @@
+# PC3 S6b.1 — exceptions and staged output
+
+Design accepted #61/7387814123; frozen cases #61/7387841588. Explicit deadline-worker opt-in `exceptions-output`, default unchanged. Catch uses caller frame as lexical parent and copies thrown JSON projection with numeric metadata; kernel diagnostics are not catchable. V/H/VIEW cleanup on unwind, same transaction. Print is JSON-value receipt with numeric metadata, committed trace only on success; not stdout byte parity. Old immediate stdout and kernel catch differ; author decision needed before closure. 23 frozen cases + 2 controls, native old 16 + 3 unchanged historical observations. XML/tag and file DB witness remain S6b.2. No production host authority, grammar expansion or new carrier.

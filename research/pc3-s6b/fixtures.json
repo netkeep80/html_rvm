@@ -1,0 +1,389 @@
+[
+  {
+    "id": "E01",
+    "source": {
+      "$obj": {
+        "$obj": "payload",
+        "$rel": "throw"
+      },
+      "$rel": "catch",
+      "$sub": null
+    },
+    "result": "payload",
+    "old": "OK"
+  },
+  {
+    "id": "E02",
+    "source": {
+      "$obj": {
+        "$obj": null,
+        "$rel": "throw"
+      },
+      "$rel": "catch",
+      "$sub": null
+    },
+    "result": null,
+    "old": "OK"
+  },
+  {
+    "id": "E03",
+    "source": {
+      "$obj": {
+        "$obj": {
+          "x": [
+            1,
+            true
+          ]
+        },
+        "$rel": "throw"
+      },
+      "$rel": "catch",
+      "$sub": null
+    },
+    "result": {
+      "x": [
+        1,
+        true
+      ]
+    },
+    "old": "OK"
+  },
+  {
+    "id": "E04",
+    "source": {
+      "$obj": {
+        "$obj": 7,
+        "$rel": "="
+      },
+      "$rel": "catch",
+      "$sub": {
+        "$obj": "must not execute",
+        "$rel": "throw"
+      }
+    },
+    "result": 7,
+    "old": "OK"
+  },
+  {
+    "id": "E05",
+    "source": {
+      "message": "handler",
+      "$obj": {
+        "$obj": "ignored",
+        "$rel": "throw"
+      },
+      "$rel": "catch",
+      "$sub": {
+        "$obj": {
+          "$ref": "$ent/message"
+        },
+        "$rel": "="
+      }
+    },
+    "result": "handler",
+    "old": "OK"
+  },
+  {
+    "id": "E06",
+    "source": {
+      "$obj": [
+        {
+          "$rel/before": 1
+        },
+        {
+          "$obj": {
+            "v": 2
+          },
+          "$rel": "throw"
+        }
+      ],
+      "$rel": "catch",
+      "$sub": {
+        "$rel/handled": true
+      }
+    },
+    "result": {
+      "v": 2,
+      "handled": true
+    },
+    "old": "OK"
+  },
+  {
+    "id": "E07",
+    "source": {
+      "$obj": {
+        "$obj": {
+          "$obj": "inner",
+          "$rel": "throw"
+        },
+        "$rel": "catch",
+        "$sub": {
+          "$obj": "outer",
+          "$rel": "throw"
+        }
+      },
+      "$rel": "catch",
+      "$sub": null
+    },
+    "result": "outer",
+    "old": "OK"
+  },
+  {
+    "id": "E08",
+    "source": {
+      "$obj": "uncaught",
+      "$rel": "throw"
+    },
+    "diagnostic": "USER_THROW_UNCAUGHT",
+    "old": "THROW"
+  },
+  {
+    "id": "E09",
+    "source": {
+      "$obj": {
+        "$obj": 1,
+        "$rel": "throw"
+      },
+      "$rel": "catch",
+      "$sub": "missing-controller"
+    },
+    "diagnostic": "GLOBAL_NOT_FOUND",
+    "old": "THROW"
+  },
+  {
+    "id": "E10",
+    "source": {
+      "$obj": "missing-controller",
+      "$rel": "catch",
+      "$sub": {
+        "$obj": "must not catch",
+        "$rel": "="
+      }
+    },
+    "diagnostic": "GLOBAL_NOT_FOUND",
+    "old": "OBSERVE"
+  },
+  {
+    "id": "E11",
+    "source": {
+      "$rel/a": {
+        "$obj": 1,
+        "$rel": "throw"
+      },
+      "$rel/b": 2
+    },
+    "diagnostic": "S6B_H_UNPROVEN_EFFECT",
+    "old": "NOT_RUN"
+  },
+  {
+    "id": "E12",
+    "source": {
+      "$obj": [
+        1
+      ],
+      "$rel": "foreachobj",
+      "$sub": {
+        "$obj": 1,
+        "$rel": "throw"
+      }
+    },
+    "diagnostic": "ITERATOR_UNPROVEN_EFFECT",
+    "old": "NOT_RUN"
+  },
+  {
+    "id": "E13",
+    "rawSource": "{\"$obj\":{\"$obj\":7.0,\"$rel\":\"throw\"},\"$rel\":\"catch\",\"$sub\":null}",
+    "result": 7,
+    "tag": "float",
+    "old": "OK"
+  },
+  {
+    "id": "E14",
+    "source": {
+      "$obj": [
+        {
+          "$obj": {
+            "x": 1
+          },
+          "$rel": "add_entity",
+          "$sub": {
+            "$ref": "$rel/name"
+          }
+        },
+        {
+          "$obj": 2,
+          "$rel": "throw"
+        }
+      ],
+      "$rel": "catch",
+      "$sub": null
+    },
+    "result": 2,
+    "registryAdd": true,
+    "old": "NOT_RUN"
+  },
+  {
+    "id": "E15",
+    "source": [
+      {
+        "$obj": {
+          "x": 1
+        },
+        "$rel": "add_entity",
+        "$sub": {
+          "$ref": "$rel/name"
+        }
+      },
+      {
+        "$obj": 2,
+        "$rel": "throw"
+      }
+    ],
+    "diagnostic": "USER_THROW_UNCAUGHT",
+    "old": "NOT_RUN"
+  },
+  {
+    "id": "E16",
+    "source": {
+      "$obj": {
+        "$rel/x": {
+          "$obj": "H unwind",
+          "$rel": "throw"
+        }
+      },
+      "$rel": "catch",
+      "$sub": null
+    },
+    "result": "H unwind",
+    "old": "OK"
+  },
+  {
+    "id": "E17",
+    "source": {
+      "$obj": {
+        "$obj": {
+          "$obj": "VIEW unwind",
+          "$rel": "throw"
+        },
+        "$rel": "VIEW"
+      },
+      "$rel": "catch",
+      "$sub": null
+    },
+    "result": "VIEW unwind",
+    "old": "NOT_RUN"
+  },
+  {
+    "id": "P01",
+    "source": [
+      {
+        "$obj": {
+          "a": 1
+        },
+        "$rel": "print"
+      },
+      {
+        "$obj": "second",
+        "$rel": "print"
+      },
+      {
+        "$obj": 9,
+        "$rel": "="
+      }
+    ],
+    "result": 9,
+    "prints": [
+      {
+        "a": 1
+      },
+      "second"
+    ],
+    "old": "OK"
+  },
+  {
+    "id": "P02",
+    "source": [
+      {
+        "$obj": 1,
+        "$rel": "print"
+      },
+      "missing-controller"
+    ],
+    "diagnostic": "GLOBAL_NOT_FOUND",
+    "attemptedPrints": [
+      1
+    ],
+    "old": "THROW"
+  },
+  {
+    "id": "P03",
+    "source": {
+      "$rel/a": {
+        "$obj": 1,
+        "$rel": "print"
+      },
+      "$rel/b": 2
+    },
+    "diagnostic": "S6B_H_UNPROVEN_EFFECT",
+    "old": "NOT_RUN"
+  },
+  {
+    "id": "P04",
+    "source": {
+      "$obj": [
+        1
+      ],
+      "$rel": "foreachobj",
+      "$sub": {
+        "$obj": 1,
+        "$rel": "print"
+      }
+    },
+    "diagnostic": "ITERATOR_UNPROVEN_EFFECT",
+    "old": "NOT_RUN"
+  },
+  {
+    "id": "P05",
+    "source": {
+      "$obj": [
+        {
+          "$obj": 1,
+          "$rel": "print"
+        },
+        {
+          "$obj": "caught",
+          "$rel": "throw"
+        }
+      ],
+      "$rel": "catch",
+      "$sub": {
+        "$obj": 2,
+        "$rel": "print"
+      }
+    },
+    "result": "caught",
+    "prints": [
+      1,
+      2
+    ],
+    "old": "OK"
+  },
+  {
+    "id": "P06",
+    "source": [
+      {
+        "$obj": 1,
+        "$rel": "print"
+      },
+      {
+        "$obj": "uncaught",
+        "$rel": "throw"
+      }
+    ],
+    "diagnostic": "USER_THROW_UNCAUGHT",
+    "attemptedPrints": [
+      1
+    ],
+    "old": "THROW"
+  }
+]

@@ -1,0 +1,21 @@
+format: repo-guard/requirement-v1
+id: HRVM-MO-PC3-S6B-001
+normative: "### HRVM-MO-PC3-S6B-001 — PC3 S6b.1 MUST admit user exceptions and staged print receipts only by explicit opt-in, separate kernel rejection from language catch, preserve typed COPY payloads, unwind contexts and preserve exact outer rollback, with native historical evidence and explicit acceptance of intentional effect differences."
+lifecycle: { accepted: false, current: false, published: false }
+relations:
+  - predicates: [ derives_from ]
+    target: { kind: requirement, id: HRVM-MO-PC3-S6A-001 }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc2/a1-contextual-json.mjs" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc3-s5c1/deadline.mjs" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc3-s6b/README.md" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "tests/pc3-s6b.test.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s6b/fixtures.json" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s6b/legacy.inc" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: ".github/workflows/pc3-s6b.yml" }
