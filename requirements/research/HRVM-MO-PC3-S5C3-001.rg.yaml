@@ -1,0 +1,33 @@
+format: repo-guard/requirement-v1
+id: HRVM-MO-PC3-S5C3-001
+normative: "### HRVM-MO-PC3-S5C3-001 — PC3 S5C.3 MUST execute the actual pinned three-stage historical prefix on one genuine carrier under an external deadline, preserve exact rollback on refusal, and compare the stage result and all three produced roots with the native historical stage-3 snapshot before claiming parity."
+lifecycle: { accepted: false, current: false, published: false }
+relations:
+  - predicates: [ derives_from ]
+    target: { kind: requirement, id: HRVM-MO-PC3-S5C2-001 }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc3-s5c3/README.md" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s5c3/prefix.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s5c3/compare-stage.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s5c3/old-stage.sh" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s5c3/deadline-stage-worker.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s5c3/deadline-stage.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s5c3/instrument-progress.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s5c3/diagnose.sh" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: ".github/workflows/pc3-s5c3.yml" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc2/a1-contextual-json.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "tests/pc3-s5c3-deferred-grant.test.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "tests/pc3-s5c3-ledger-lifetime.test.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s5c3/instrument-worker-error.mjs" }

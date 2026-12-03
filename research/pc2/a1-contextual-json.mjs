@@ -225,14 +225,31 @@ function requireRelation(state, slot) {
 
 // Semantic reads, not implementation-wide validation scans. Keep this ledger
 // separate from committed/attempted operation traces and from the persistent state.
+// S4 ledgers are proof-local. Probes retain the entire branch observation;
+// nested actual captures must remain visible to the enclosing proof.
+function dependencyCaptureActive(tx) {
+  return tx.profile!==EXEC_PROFILE_PC3_S4 || tx.isProbe || (tx.dependencyCaptureDepth??0)>0;
+}
+function captureDependencies(tx, fn, enabled=true) {
+  if(!enabled || tx.profile!==EXEC_PROFILE_PC3_S4 || tx.isProbe)return fn();
+  const depth=tx.dependencyCaptureDepth??0;
+  const readStart=tx.readDependencies.length,shapeStart=tx.shapeDependencies.length;
+  tx.dependencyCaptureDepth=depth+1;
+  try{return fn();}
+  finally{
+    tx.dependencyCaptureDepth=depth;
+    if(depth===0){tx.readDependencies.length=readStart;tx.shapeDependencies.length=shapeStart;}
+  }
+}
 function observeReads(tx, ids) {
+  if(!dependencyCaptureActive(tx))return;
   for (const id of ids) tx.readDependencies.push(id);
 }
 
 // Whole-owner shape and individual membership are distinct from P binding
 // reads. Keep this ledger local to the transaction/probe.
 function observeShape(tx, owner, label = null) {
-  if (!tx.shapeDependencies || owner.sort !== "N") return;
+  if (!tx.shapeDependencies || owner.sort !== "N" || !dependencyCaptureActive(tx)) return;
   tx.shapeDependencies.push(JSON.stringify(label ? [owner.id,label.kind,label.value] : [owner.id]));
 }
 
@@ -1139,9 +1156,37 @@ function compoundIntersection(tx, a, b) {
   return false;
 }
 
+// Explicit host authorization by address is only an admission selector.
+// It neither materializes nor loads a namespace, and never grants capability
+// by name during an item. On admission pin the same exact P/N/E triple as S4.
+function deferredGrowthPaths(grant) {
+  try {
+    const iterator=parseAddress(grant.iteratorAddress),target=parseAddress(grant.targetAddress);
+    if(iterator.kind!=="global"||target.kind!=="global"||!iterator.segments.length||
+       !target.segments.length||iterator.name!==target.name) reject("GET_GROWTH_GRANT_INVALID");
+    return {iterator,target};
+  } catch(error) {
+    if(error?.diagnostic)reject("GET_GROWTH_GRANT_INVALID");
+    throw error;
+  }
+}
 function prepareIteratorGrowthGrant(tx, kind, E, protectedP, protectedN, outputClosure) {
-  const grant = tx.growthGrant;
-  if (tx.profile !== EXEC_PROFILE_PC3_S4 || !grant || grant.iterator !== E.id) return null;
+  let grant = tx.growthGrant;
+  if (tx.profile !== EXEC_PROFILE_PC3_S4 || !grant) return null;
+  if(Object.hasOwn(grant,"iteratorAddress")){
+    const paths=deferredGrowthPaths(grant);
+    if(!tx.namespace.has(paths.iterator.name))return null;
+    // Selector matching is admission metadata, not a program read. Resolve
+    // existing P only; no capability relaxation is applied to program reads.
+    const selector=resolveParsedExisting({...tx,capability:null,shapeDependencies:null},null,paths.iterator);
+    if(selector.slot.id!==E.id)return null;
+    if(kind!=="foreachobj"||tx.capability||tx.multiHDepth)reject("GET_GROWTH_GRANT_SCOPE");
+    const slot=resolveParsedExisting(tx,null,paths.target).slot;
+    const binding=readRelation(tx,slot);
+    if(binding.target.sort!=="N")reject("GET_GROWTH_GRANT_INVALID");
+    grant={iterator:E.id,slot:slot.id,owner:binding.target.id};
+  }
+  if(grant.iterator!==E.id)return null;
   if (kind !== "foreachobj" || tx.capability || tx.multiHDepth) reject("GET_GROWTH_GRANT_SCOPE");
   const slot = P(grant.slot);
   const relation = readRelation(tx, slot);
@@ -1154,6 +1199,8 @@ function prepareIteratorGrowthGrant(tx, kind, E, protectedP, protectedN, outputC
   const value = projectValue(tx,relation.target);
   if (!Array.isArray(value) || value.length > MATERIALIZATION_LIMIT) reject("GET_GROWTH_GRANT_INVALID");
   pc3UniqueStructuralAncestry(tx,slot,relation.target);
+  // Pin once in the actual transaction; later invocations cannot retarget it.
+  tx.growthGrant=grant;
   record(tx,{op:"get-growth-grant",...grant,status:"OK"});
   return grant;
 }
@@ -1972,13 +2019,13 @@ function executeLambdaObject(tx, frameId, modelSlot) {
 
   const preparationTraceStart = tx.attemptedTrace.length;
   const plans = planLValues(tx, frameId, branches.map(([key]) => key));
-  const prepared = branches.map(([, slot]) => {
+  const prepared = branches.map(([, slot]) => captureDependencies(tx,()=>{
     const start = tx.readDependencies.length;
     const shapeStart = tx.shapeDependencies?.length ?? 0;
     const term = prepareBranchTerm(tx, frameId, slot);
     return { ...term, reads: [...new Set([...term.reads, ...tx.readDependencies.slice(start)])],
       ...(tx.shapeDependencies ? {shapes:tx.shapeDependencies.slice(shapeStart)} : {}) };
-  });
+  }));
 
   // R2 requires explicit warmup outside a multi-H family. A1 C-preparation
   // semantics (including shared local lvalue materialization) remain accepted,
@@ -2008,6 +2055,7 @@ function executeLambdaObject(tx, frameId, modelSlot) {
   const proof = validateHBranchIndependence(tx, source, plans, prepared,mark);
 
   for (let i = 0; i < branches.length; i += 1) {
+    captureDependencies(tx,()=>{
     const [key, sourceSlot] = branches[i];
     const plan = plans[i];
     const traceStart = tx.attemptedTrace.length;
@@ -2051,6 +2099,7 @@ function executeLambdaObject(tx, frameId, modelSlot) {
           actual.effects!==expected.effects) reject("H_EFFECT_DRIFT");
       record(tx, { op: "H-effect-check", R: plan.slot.id, status: "OK" });
     }
+    },!!proof);
   }
   }finally{
     if(mark)tx.backend.release(mark);
@@ -2303,8 +2352,12 @@ function executeA2Family(session, entry, profile, growthGrant,backend="reference
   try {
     if (isS3Family(profile) && !tx.numericTags) reject("NUMERIC_METADATA_REQUIRED");
     if (profile === EXEC_PROFILE_PC3_S4 && growthGrant !== undefined) {
-      if (!growthGrant || Object.keys(growthGrant).sort().join(",") !== "iterator,owner,slot" ||
-          !Object.values(growthGrant).every(id => typeof id === "string" && id.length > 0) ||
+      if (!growthGrant || typeof growthGrant!=="object" ||
+          !Object.values(growthGrant).every(id => typeof id === "string" && id.length > 0))
+        reject("GET_GROWTH_GRANT_INVALID");
+      const keys=Object.keys(growthGrant).sort().join(",");
+      if(keys==="iteratorAddress,targetAddress")deferredGrowthPaths(growthGrant);
+      else if(keys!=="iterator,owner,slot" ||
           tx.state.mo.relations.get(growthGrant.slot)?.target?.sort !== "N" ||
           tx.state.mo.relations.get(growthGrant.slot)?.target?.id !== growthGrant.owner ||
           !tx.state.mo.relations.has(growthGrant.iterator))
