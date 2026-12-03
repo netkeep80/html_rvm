@@ -1,0 +1,23 @@
+format: repo-guard/requirement-v1
+id: HRVM-MO-PC3-S4-001
+normative: "### HRVM-MO-PC3-S4-001 — PC3 S4 MUST reuse S3 and R0; MUST retire completed runtime frames while preserving used identities, live references, committed history and exact rollback; H MUST prove disjoint baseline binding and shape effects and replay fresh identities by allocation origin; foreign get growth MUST be restricted to the exact admitted sequential binding. Live generated EXEC MUST use the same dispatcher and preserve literal versus reference semantics; pinned local native witness required."
+lifecycle: { accepted: false, current: false, published: false }
+relations:
+  - predicates: [ derives_from ]
+    target: { kind: requirement, id: HRVM-MO-PC3-S3-001 }
+  - predicates: [ derives_from ]
+    target: { kind: requirement, id: HRVM-MO-PC3-ORACLE-A-001 }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc2/a1-contextual-json.mjs" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc3-s4/README.md" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "tests/pc3-s4.test.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s4/fixture.json" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s4/verify.py" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s4/legacy.inc" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: ".github/workflows/pc3-s4.yml" }

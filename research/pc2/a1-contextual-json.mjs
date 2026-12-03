@@ -33,7 +33,9 @@ const EXEC_PROFILE_A2 = "A2_EXEC";
 const EXEC_PROFILE_PC3 = "PC3_S1";
 const EXEC_PROFILE_PC3_S2 = "PC3_S2";
 const EXEC_PROFILE_PC3_S3 = "PC3_S3";
-const isS2Family = profile => profile === EXEC_PROFILE_PC3_S2 || profile === EXEC_PROFILE_PC3_S3;
+const EXEC_PROFILE_PC3_S4 = "PC3_S4";
+const isS3Family = profile => profile === EXEC_PROFILE_PC3_S3 || profile === EXEC_PROFILE_PC3_S4;
+const isS2Family = profile => profile === EXEC_PROFILE_PC3_S2 || isS3Family(profile);
 const isPC3 = profile => profile === EXEC_PROFILE_PC3 || isS2Family(profile);
 const S3_PRIMITIVES = new Set(["*", "-", ":", "sqrt", "sum", "==", "!=", ">", "&&",
   "float", "is_number", "is_not_null", "size", "erase", "union", "json/null",
@@ -108,9 +110,11 @@ function beginTransaction(session, { profile = EXEC_PROFILE_A1 } = {}) {
     attemptedTrace: [],
     readDependencies: [],
     profile,
-    capability: null
+    capability: null,
+    ...(profile === EXEC_PROFILE_PC3_S4 ? {shapeDependencies:[]} : {})
   };
-  if (isA2Family(profile)) tx.executionBudget = { remaining: DEFAULT_EXECUTION_FUEL };
+  if (isA2Family(profile)) tx.executionBudget = { remaining: DEFAULT_EXECUTION_FUEL,
+    ...(profile === EXEC_PROFILE_PC3_S4 ? {probeFuel:0,probeMaterialized:0} : {}) };
   else tx.executionFuel = DEFAULT_EXECUTION_FUEL;
   if (isPC3(profile)) tx.materializationRemaining = MATERIALIZATION_LIMIT;
   return tx;
@@ -122,7 +126,8 @@ function beginProbeTransaction(tx) {
     attemptedTrace: [],
     readDependencies: [],
     profile: tx.profile ?? EXEC_PROFILE_A1,
-    capability: cloneCapability(tx.capability)
+    capability: cloneCapability(tx.capability),
+    ...(tx.profile === EXEC_PROFILE_PC3_S4 ? {growthGrant: tx.growthGrant, multiHDepth: (tx.multiHDepth ?? 0) + 1, shapeDependencies:[], isProbe:true} : {})
   };
   if (tx.executionBudget) probe.executionBudget = tx.executionBudget;
   else probe.executionFuel = tx.executionFuel;
@@ -148,6 +153,13 @@ function observeReads(tx, ids) {
   for (const id of ids) tx.readDependencies.push(id);
 }
 
+// Whole-owner shape and individual membership are distinct from P binding
+// reads. Keep this ledger local to the transaction/probe.
+function observeShape(tx, owner, label = null) {
+  if (!tx.shapeDependencies || owner.sort !== "N") return;
+  tx.shapeDependencies.push(JSON.stringify(label ? [owner.id,label.kind,label.value] : [owner.id]));
+}
+
 function guardCapabilityRead(context, slot, relation) {
   if (!context.capability) return;
   if (context.capability.forbiddenReadP?.has(slot.id)) reject("ITERATOR_UNPROVEN_EFFECT");
@@ -167,7 +179,7 @@ function readRelation(tx, slot) {
 // collect every structural P traversed by that projection, by identity.
 // Rebinding any such P may change the projected value. Shared N descendants
 // are visited once for the footprint (the projector retains its own semantics).
-function projectValue(tx, endpoint) {
+function projectValue(tx, endpoint, admissionOnly = false) {
   if (isS2Family(tx.profile) && tx.capability?.forbiddenReadN.has(endpoint.id))
     reject("ITERATOR_UNPROVEN_EFFECT");
   const value = projectPlainJSON(tx.state.mo, endpoint);
@@ -185,9 +197,10 @@ function projectValue(tx, endpoint) {
     const node = pending.pop();
     if (seen.has(node)) continue;
     seen.add(node);
+    if (!admissionOnly) observeShape(tx,N(node));
     for (const [id, relation] of outgoing.get(node) ?? []) {
       if (isS2Family(tx.profile)) guardCapabilityRead(tx, P(id), relation);
-      observeReads(tx, [id]);
+      if (!admissionOnly) observeReads(tx, [id]);
       // A successful projection already established bound N targets.
       pending.push(relation.target.id);
     }
@@ -278,9 +291,33 @@ function commitCapabilityShadow(tx, shadow) {
   tx.capability.ownedN = shadow.ownedN;
 }
 
-function applyAtomicMO(tx, actions, kind) {
-  const shadow = capabilityShadow(tx);
-  if (shadow) for (const action of actions) authorizeCapabilityAction(tx, action, shadow);
+// The only exception to item ownership is a validated batch of new null/index
+// pairs for a pre-admitted exact foreign array binding. Never transfer their
+// identities into ownedP/ownedN, or grant access to the foreign owner.
+function authorizeGrantedGrowth(tx, actions, grant) {
+  if (tx.profile !== EXEC_PROFILE_PC3_S4 || !tx.capability ||
+      tx.capability.growthGrant !== grant || tx.multiHDepth)
+    reject("ITERATOR_FOREIGN_WRITE");
+  const owner = N(grant.owner);
+  const relation = requireRelation(tx.state, P(grant.slot));
+  if (!sameEndpoint(relation.target, owner)) reject("GET_GROWTH_GRANT_INVALID");
+  const start = arrayMembers(tx.state, owner).length;
+  if (!actions.length || actions.length % 2 !== 0 ||
+      start + actions.length / 2 > MATERIALIZATION_LIMIT) reject("GET_GROWTH_GRANT_INVALID");
+  for (let i = 0; i < actions.length; i += 2) {
+    const n = actions[i], p = actions[i+1];
+    if (n.op !== "createNode" || n.kind !== "null" || n.payload !== null ||
+        p.op !== "createRelation" || !sameEndpoint(p.owner,owner) ||
+        p.label.kind !== "index" || p.label.value !== start+i/2 ||
+        !sameEndpoint(p.target,N(n.id)) || tx.state.mo.used.N.has(n.id) ||
+        tx.state.mo.used.P.has(p.id)) reject("GET_GROWTH_GRANT_INVALID");
+  }
+}
+
+function applyAtomicMO(tx, actions, kind, foreignGrant = null) {
+  const shadow = foreignGrant ? null : capabilityShadow(tx);
+  if (foreignGrant) authorizeGrantedGrowth(tx, actions, foreignGrant);
+  else if (shadow) for (const action of actions) authorizeCapabilityAction(tx, action, shadow);
   const result = executeMOAtomically(tx.state.mo, actions);
   record(tx, { op: kind, actions: actions.map(action => ({ ...action })), status: result.outcome.status, diagnostic: result.outcome.diagnostic });
   if (result.outcome.status !== "OK") reject(result.outcome.diagnostic ?? "MO_REJECT");
@@ -345,7 +382,8 @@ function createRuntimeSlot(tx, initial, kind = "runtime-slot") {
     reject("ITERATOR_UNPROVEN_EFFECT");
   const id = freshRelation(tx);
   const created = createDuplet(tx.state, { id, begin: canonicalSourceRootFromState(tx.state), end: initial });
-  record(tx, { op: kind, id, status: created.outcome.status, diagnostic: created.outcome.diagnostic });
+  record(tx, { op: kind, id, status: created.outcome.status, diagnostic: created.outcome.diagnostic,
+    ...(tx.profile === EXEC_PROFILE_PC3_S4 ? {initial: endpointCopy(initial)} : {}) });
   if (created.outcome.status !== "OK") reject(created.outcome.diagnostic ?? "RUNTIME_SLOT_CREATE");
   tx.state = created.state;
   assertCanonicalSourceRoot(tx);
@@ -360,6 +398,22 @@ function createFrameTx(tx, roles, parent, kind) {
   tx.state = created.state;
   assertCanonicalSourceRoot(tx);
   return id;
+}
+
+// S4 separates execution history from live frame references. The used-ID
+// set is deliberately retained; createFrame still enforces no resurrection.
+function retireFrameTx(tx, id) {
+  if (tx.profile !== EXEC_PROFILE_PC3_S4) return;
+  const frame = frameRecord(tx.state, id);
+  if ([...tx.state.frames.values()].some(child => child.parent === id))
+    reject("FRAME_ACTIVE_CHILD");
+  const frames = new Map(tx.state.frames);
+  frames.delete(id);
+  const next = { ...tx.state, frames };
+  validateE1State(next);
+  tx.state = next;
+  record(tx, { op: "frame-exit", id, parent: frame.parent, roles: { ...frame.roles }, status: "OK" });
+  assertCanonicalSourceRoot(tx);
 }
 
 function structuralRelations(state, owner) {
@@ -378,6 +432,7 @@ function objectMembers(tx, slot) {
   const node = state.mo.nodes.get(relation.target.id);
   if (!node || node.kind !== "object") reject("ENTITY_OBJECT_REQUIRED");
   const members = new Map();
+  observeShape(tx,relation.target);
   for (const [id, member] of structuralRelations(state, relation.target)) {
     if (isS2Family(tx.profile)) guardCapabilityRead(tx, P(id), member);
     if (member.label.kind !== "key") reject("ENTITY_OBJECT_KEY_REQUIRED");
@@ -463,6 +518,7 @@ function resolveParsedExisting(context, frameId, parsed) {
     const relation = requireRelation(context.state, slot);
     const owner = endpointCopy(relation.target);
     const label = labelForOwner(context.state, owner, segment);
+    observeShape(context,owner,label);
     const matches = matchingMemberRelations(context.state, owner, label);
     if (matches.length === 0) reject("MISSING_CONTEXT_PATH");
     if (matches.length !== 1) reject("AMBIGUOUS_CONTEXT_PATH");
@@ -547,9 +603,9 @@ function pc3UniqueOwner(tx, slot, owner, ancestor = false) {
 
 // Follow structural ownership, not the lexical address used to reach S.
 // A get reached through a context role still has the same structural ancestors.
-function pc3UniqueStructuralAncestry(tx, slot, owner) {
+function pc3UniqueStructuralAncestry(tx, slot, owner, initialIsAncestor = false) {
   const seen = new Set([owner.id]);
-  let incoming = pc3UniqueOwner(tx, slot, owner);
+  let incoming = pc3UniqueOwner(tx, slot, owner, initialIsAncestor);
   while (incoming.owner.sort === "N" &&
       (incoming.label.kind === "key" || incoming.label.kind === "index")) {
     const parent = incoming.owner;
@@ -562,12 +618,17 @@ function pc3UniqueStructuralAncestry(tx, slot, owner) {
 function pc3Reserve(tx, count) {
   if (count > tx.materializationRemaining) reject("MATERIALIZATION_LIMIT");
   tx.materializationRemaining -= count;
+  if (tx.profile === EXEC_PROFILE_PC3_S4 && tx.isProbe) tx.executionBudget.probeMaterialized += count;
 }
 
-function pc3Materialize(tx, slot, label, ancestors = []) {
+function pc3Materialize(tx, slot, label, ancestors = [], getOnly = false) {
   const owner = readRelation(tx, slot).target;
-  const value = projectValue(tx, owner);
+  // This projection establishes validity/type, not the values of unrelated
+  // children. Capability guards still inspect every traversed relation.
+  const value = projectValue(tx, owner, tx.profile === EXEC_PROFILE_PC3_S4);
   const array = Array.isArray(value);
+  observeShape(tx,owner,label);
+  if (array) observeShape(tx,owner);
   if (!array && (value === null || typeof value !== "object")) reject("GET_CONTAINER_REQUIRED");
   if (array !== (label.kind === "index")) reject("GET_KEY_TYPE");
   const matches = matchingMemberRelations(tx.state, owner, label);
@@ -578,7 +639,11 @@ function pc3Materialize(tx, slot, label, ancestors = []) {
     return member;
   }
   if (array && label.value >= MATERIALIZATION_LIMIT) reject("MATERIALIZATION_LIMIT");
-  pc3UniqueStructuralAncestry(tx, slot, owner);
+  const candidate = tx.capability?.growthGrant;
+  const grant = getOnly && array && tx.profile === EXEC_PROFILE_PC3_S4 &&
+    !tx.multiHDepth && candidate?.slot === slot.id && candidate.owner === owner.id &&
+    !tx.capability.ownedN.has(owner.id) ? candidate : null;
+  pc3UniqueStructuralAncestry(tx, slot, owner, grant !== null);
   for (const ancestor of ancestors) {
     const target = readRelation(tx, ancestor).target;
     pc3UniqueOwner(tx, ancestor, target, true);
@@ -594,7 +659,9 @@ function pc3Materialize(tx, slot, label, ancestors = []) {
     actions.push(nodeAction(n, null), {op:"createRelation", id:p, owner: endpointCopy(owner), label:coordinate, target:N(n)});
     member = P(p);
   }
-  applyAtomicMO(tx, actions, "pc3-materialize");
+  applyAtomicMO(tx, actions, grant ? "pc3-get-granted-growth" : "pc3-materialize", grant);
+  if (grant) record(tx, {op:"get-growth-use", slot:grant.slot, owner:grant.owner,
+    iterator:grant.iterator, from:value.length, to:label.value, status:"OK"});
   return member;
 }
 
@@ -640,7 +707,7 @@ function primitiveGetPC3(tx, frameId) {
     if (setIntersects(sc.P, oc.P) || compoundIntersection(tx, sc.N, oc.N))
       reject("PC3_MATERIALIZATION_OVERLAP");
   }
-  const member = pc3Materialize(tx, S, label);
+  const member = pc3Materialize(tx, S, label, [], true);
   copySlots(tx, member, R, frameId);
 }
 
@@ -737,6 +804,7 @@ function exactReference(tx, slot) {
   if (relation.target.sort !== "N") return null;
   const node = tx.state.mo.nodes.get(relation.target.id);
   if (!node || node.kind !== "object") return null;
+  observeShape(tx,relation.target);
   const structural = structuralRelations(tx.state, relation.target);
   const refEntries = structural.filter(([, member]) => member.label.kind === "key" && member.label.value === "$ref");
   if (refEntries.length === 0) return null;
@@ -898,7 +966,9 @@ function primitiveView(tx, frameId) {
     model: current.roles.O,
     R: current.roles.S
   });
-  return executeSlot(tx, view, P(current.roles.O));
+  const result = executeSlot(tx, view, P(current.roles.O));
+  retireFrameTx(tx, view);
+  return result;
 }
 
 function collectStructuralClosure(tx, rootSlot) {
@@ -913,6 +983,7 @@ function collectStructuralClosure(tx, rootSlot) {
     const node = tx.state.mo.nodes.get(endpoint.id);
     if (!node) reject("ITERATOR_NONPROJECTABLE");
     Nset.add(endpoint.id);
+    observeShape(tx,endpoint);
     for (const [id, relation] of structuralRelations(tx.state, endpoint)) {
       if (!relation.bound || relation.target.sort !== "N") reject("ITERATOR_NONPROJECTABLE");
       if (isS2Family(tx.profile)) guardCapabilityRead(tx, P(id), relation);
@@ -936,6 +1007,25 @@ function compoundIntersection(tx, a, b) {
     if (kind === "array" || kind === "object") return true;
   }
   return false;
+}
+
+function prepareIteratorGrowthGrant(tx, kind, E, protectedP, protectedN, outputClosure) {
+  const grant = tx.growthGrant;
+  if (tx.profile !== EXEC_PROFILE_PC3_S4 || !grant || grant.iterator !== E.id) return null;
+  if (kind !== "foreachobj" || tx.capability || tx.multiHDepth) reject("GET_GROWTH_GRANT_SCOPE");
+  const slot = P(grant.slot);
+  const relation = readRelation(tx, slot);
+  if (relation.target.sort !== "N" || relation.target.id !== grant.owner ||
+      tx.state.mo.nodes.get(grant.owner)?.kind !== "array") reject("GET_GROWTH_GRANT_INVALID");
+  const closure = collectStructuralClosure(tx, slot);
+  if (setIntersects(closure.P,protectedP) || compoundIntersection(tx,closure.N,protectedN) ||
+      setIntersects(closure.P,outputClosure.P) || compoundIntersection(tx,closure.N,outputClosure.N))
+    reject("GET_GROWTH_GRANT_OVERLAP");
+  const value = projectValue(tx,relation.target);
+  if (!Array.isArray(value) || value.length > MATERIALIZATION_LIMIT) reject("GET_GROWTH_GRANT_INVALID");
+  pc3UniqueStructuralAncestry(tx,slot,relation.target);
+  record(tx,{op:"get-growth-grant",...grant,status:"OK"});
+  return grant;
 }
 
 function iteratorPreflight(tx, frameId, kind) {
@@ -999,6 +1089,7 @@ function iteratorPreflight(tx, frameId, kind) {
     }
   }
 
+  const growthGrant = prepareIteratorGrowthGrant(tx,kind,E,protectedP,protectedN,outputClosure);
   record(tx, {
     op: "iterator-enter",
     kind,
@@ -1011,7 +1102,7 @@ function iteratorPreflight(tx, frameId, kind) {
   });
   const freshArray = appendJSON(tx, [], `${kind}-output-array`);
   guardedRebind(tx, R, freshArray, `${kind}-output-reset`);
-  return { frame, E, O, R, S, items, outputArray: freshArray };
+  return { frame, E, O, R, S, items, outputArray: freshArray, growthGrant };
 }
 
 function createIteratorIndex(tx, outputSlot, index, kind) {
@@ -1100,11 +1191,15 @@ function primitiveWhere(tx, frameId) {
 
     const boolRelation = readRelation(tx, boolP);
     const boolNode = boolRelation.target.sort === "N" ? tx.state.mo.nodes.get(boolRelation.target.id) : null;
-    if (boolNode?.kind !== "boolean" || boolNode.payload !== true) continue;
+    if (boolNode?.kind !== "boolean" || boolNode.payload !== true) {
+      retireFrameTx(tx, itemFrame);
+      continue;
+    }
 
     const outP = createIteratorIndex(tx, prep.R, outputIndex++, "where");
     copySlots(tx, itemP, outP, itemFrame);
     rememberIteratorOutput(tx, outP, previousP, previousN);
+    retireFrameTx(tx, itemFrame);
   }
   const resultRelation = readRelation(tx, prep.R);
   record(tx, {
@@ -1140,8 +1235,10 @@ function primitiveForeach(tx, frameId) {
       S: resultP.id
     });
     const cap = itemCapability(tx, resultP, prep.R, prep.outputArray, previousP, previousN, i);
+    if (prep.growthGrant) cap.growthGrant = prep.growthGrant;
     withIteratorCapability(tx, cap, () => executeSlot(tx, itemFrame, prep.S));
     rememberIteratorOutput(tx, resultP, previousP, previousN, cap);
+    retireFrameTx(tx, itemFrame);
   }
   const outputRelation = readRelation(tx, prep.R);
   record(tx, {
@@ -1342,6 +1439,9 @@ function primitiveS3(tx,frameId,name) {
     if(!matches.length)return;
     if(matches.length!==1)reject("AMBIGUOUS_CONTEXT_PATH");
     pc3UniqueStructuralAncestry(tx,S,subject.endpoint);
+    if (tx.profile === EXEC_PROFILE_PC3_S4 &&
+        [...tx.state.frames.values()].some(frame => Object.values(frame.roles).includes(matches[0][0])))
+      reject("ACTIVE_FRAME_REFERENCE");
     applyOneMO(tx,{op:"deleteRelation",id:matches[0][0]},"pc3-erase");return;
   }
   if(name==="union"){
@@ -1403,7 +1503,7 @@ function dispatchPrimitive(tx, frameId, name) {
   }
   if (!isA2Family(tx.profile)) reject("UNKNOWN_CONTROLLER");
   if (isPC3(tx.profile) && name === "get") return primitiveGetPC3(tx, frameId);
-  if (tx.profile === EXEC_PROFILE_PC3_S3 && S3_PRIMITIVES.has(name)) return primitiveS3(tx,frameId,name);
+  if (isS3Family(tx.profile) && S3_PRIMITIVES.has(name)) return primitiveS3(tx,frameId,name);
   if (isS2Family(tx.profile) && S2_CONDITIONALS.has(name))
     return primitiveConditional(tx, frameId, name);
   if (name === "is_string") return primitivePredicateKind(tx, frameId, "string");
@@ -1416,6 +1516,7 @@ function dispatchPrimitive(tx, frameId, name) {
 }
 
 function executeVector(tx, frameId, endpoint) {
+  observeShape(tx,endpoint);
   const items = arrayMembers(tx.state, endpoint);
   for (const item of items) executeSlot(tx, frameId, item);
 }
@@ -1455,8 +1556,10 @@ function consumeExecutionFuel(tx, frameId, slot) {
     });
     reject("EXECUTION_FUEL_EXHAUSTED");
   }
-  if (tx.executionBudget) tx.executionBudget.remaining -= 1;
-  else tx.executionFuel -= 1;
+  if (tx.executionBudget) {
+    tx.executionBudget.remaining -= 1;
+    if (tx.profile === EXEC_PROFILE_PC3_S4 && tx.isProbe) tx.executionBudget.probeFuel += 1;
+  } else tx.executionFuel -= 1;
 }
 
 function footprintFromTrace(trace, observedReads, preparedReads, baselineRelations) {
@@ -1507,7 +1610,158 @@ function intersects(a, b) {
   return false;
 }
 
-function preflightHBranch(tx, source, plan, prepared) {
+// S4: disjoint, uniquely owned structural destination regions on the
+// common post-preparation baseline. Fresh branch-local allocations are
+// classified separately; the outer owner itself is not granted mutation.
+function prepareBoundedHProof(tx, plans) {
+  const baselineRelations = new Set(tx.state.mo.relations.keys());
+  const baselineNodes = new Set(tx.state.mo.nodes.keys());
+  const regions = plans.map(plan => collectStructuralClosure(tx, plan.slot));
+  for (let i = 0; i < regions.length; i++) {
+    const region = regions[i];
+    for (let j = i + 1; j < regions.length; j++) {
+      if (setIntersects(region.P, regions[j].P) ||
+          compoundIntersection(tx, region.N, regions[j].N))
+        reject("H_UNPROVEN_INTERFERENCE");
+    }
+    // A compound in the mutable destination region must not be shared by an
+    // external occurrence. Scalar N sharing is harmless for P rebinding.
+    for (const [id, relation] of tx.state.mo.relations) {
+      if (!relation.bound || relation.target.sort !== "N" ||
+          !region.N.has(relation.target.id) || region.P.has(id)) continue;
+      const kind = tx.state.mo.nodes.get(relation.target.id)?.kind;
+      if (kind === "array" || kind === "object") reject("H_UNPROVEN_INTERFERENCE");
+    }
+    // Check actual structural ancestry even if a different lexical path
+    // reaches the same container. An outer owner is not granted write access.
+    const dest = requireRelation(tx.state, plans[i].slot);
+    if (dest.owner.sort === "N" &&
+        (dest.label.kind === "key" || dest.label.kind === "index"))
+      pc3UniqueStructuralAncestry(tx, plans[i].slot, dest.owner, true);
+  }
+  return { baselineRelations, baselineNodes, regions, baselineBindings:new Map(tx.state.mo.relations) };
+}
+
+function shapeIntersects(writes, reads) {
+  const keys = [...reads].map(s=>JSON.parse(s));
+  for (const w of writes) {
+    const [owner,kind,value] = JSON.parse(w);
+    if (keys.some(k=>k[0]===owner && (k.length===1 || (k[1]===kind && k[2]===value)))) return true;
+  }
+  return false;
+}
+
+// Only the branch's initial structural region or identities actually born
+// in this branch may be mutated. Normalize fresh IDs by local birth order;
+// another branch's fresh IDs must never be treated as ours on real replay.
+function scopeHFootprint(tx, trace, observedReads, observedShapes, prepared, plan, proof, index) {
+  const {baselineRelations,baselineNodes,baselineBindings,regions}=proof;
+  const region=regions[index];
+  const reads=new Set(),writes=new Set(),shapeReads=new Set(),shapeWrites=new Set();
+  const freshP=new Map(),freshN=new Map(),freshBindings=new Map(),effects=[];
+  let unproven=false;
+  const pKey=id=>baselineRelations.has(id)?["P",id]:freshP.has(id)?["p",freshP.get(id)]:null;
+  const nKey=id=>baselineNodes.has(id)?["N",id]:freshN.has(id)?["n",freshN.get(id)]:null;
+  const epKey=ep=>ep?.sort==="N"?nKey(ep.id):ep?.sort==="P"?pKey(ep.id):null;
+  // A baseline region is not a permanent capability. Rebinding its root
+  // or an ancestor can detach an old subtree while a frame still names it.
+  // Fresh branch-born identities remain local by origin; baseline ones
+  // must still be structurally reachable at each mutation.
+  const changed=new Map(), incoming=new Map();
+  for(const id of region.P){
+    const binding=baselineBindings.get(id);
+    if(binding?.bound && binding.target?.sort==="N"){
+      if(!incoming.has(binding.target.id)) incoming.set(binding.target.id,[]);
+      incoming.get(binding.target.id).push(id);
+    }
+  }
+  const liveBinding=id=>changed.has(id)?changed.get(id):baselineBindings.get(id);
+  const reachableP=(id,seen)=>{
+    if(!region.P.has(id))return false;
+    const binding=liveBinding(id);
+    if(!binding)return false;
+    if(id===plan.slot.id)return true;
+    return binding.owner?.sort==="N"&&reachableN(binding.owner.id,seen);
+  };
+  const reachableN=(id,seen=new Set())=>{
+    if(!region.N.has(id)||seen.has(id))return false;
+    const next=new Set(seen);next.add(id);
+    return (incoming.get(id)??[]).some(p=>{
+      const binding=liveBinding(p);
+      return binding?.bound&&binding.target?.sort==="N"&&binding.target.id===id&&reachableP(p,next);
+    });
+  };
+  const localP=id=>freshP.has(id)||reachableP(id,new Set());
+  const localN=id=>freshN.has(id)||reachableN(id);
+  const birth=(map,base,id)=>{
+    if(base.has(id)||map.has(id)){unproven=true;return;}
+    map.set(id,map.size);
+  };
+  const membership=(binding)=>{
+    if(!binding||binding.owner?.sort!=="N"||!["key","index"].includes(binding.label?.kind)){
+      unproven=true;return;
+    }
+    const owner=binding.owner.id;
+    if(!localN(owner)){unproven=true;return;}
+    if(baselineNodes.has(owner)) shapeWrites.add(JSON.stringify([owner,binding.label.kind,binding.label.value]));
+  };
+  const allReads=new Set([...observedReads,...(prepared.reads??[]),...plan.pathSlots]);
+  const allShapes=new Set([...observedShapes,...(prepared.shapes??[])]);
+  for(const event of trace){
+    if(["host.add","host.load","alias","view-enter","pc3-get-granted-growth","get-growth-grant","get-growth-use"].includes(event.op))
+      unproven=true;
+    if(event.op==="resolve"&&event.status==="OK") for(const id of event.readSlots??[])allReads.add(id);
+    if(event.op==="exec-slot"&&event.slot)allReads.add(event.slot);
+    if(event.op==="copy"&&event.O)allReads.add(event.O);
+    if(event.op==="where-bool-slot"){
+      // Nonstructural kernel scratch, not permission to write its owner.
+      birth(freshP,baselineRelations,event.id);
+      if(event.status!=="OK"||event.initial?.sort!=="N"||!freshN.has(event.initial.id))unproven=true;
+      effects.push(["scratch",pKey(event.id),epKey(event.initial)]);
+    }
+    for(const action of [...(event.action?[event.action]:[]),...(event.actions??[])]){
+      if(action.op==="createNode"){
+        birth(freshN,baselineNodes,action.id);
+        effects.push(["N",nKey(action.id),action.kind,action.payload??null]);
+      }else if(action.op==="createRelation"){
+        birth(freshP,baselineRelations,action.id);
+        if(action.target?.sort!=="N"||!freshN.has(action.target.id))unproven=true;
+        membership(action);
+        freshBindings.set(action.id,action);
+        effects.push(["P",pKey(action.id),epKey(action.owner),action.label,epKey(action.target)]);
+      }else if(action.op==="rebindRelation"||action.op==="deleteRelation"){
+        if(!localP(action.id)||!pKey(action.id))unproven=true;
+        if(baselineRelations.has(action.id))writes.add(action.id);
+        if(action.op==="deleteRelation")membership(liveBinding(action.id)??freshBindings.get(action.id));
+        else if(action.target?.sort!=="N"||!freshN.has(action.target.id))unproven=true;
+        if(baselineRelations.has(action.id)){
+          if(action.op==="deleteRelation")changed.set(action.id,null);
+          else changed.set(action.id,{...liveBinding(action.id),bound:true,target:action.target});
+        }
+        effects.push([action.op,pKey(action.id),action.target?epKey(action.target):null]);
+      }else unproven=true;
+    }
+  }
+  for(const id of allReads){
+    if(baselineRelations.has(id))reads.add(id);
+    else if(!freshP.has(id))unproven=true;
+  }
+  for(const key of allShapes){
+    const [owner]=JSON.parse(key);
+    if(baselineNodes.has(owner))shapeReads.add(key);
+    else if(!freshN.has(owner))unproven=true;
+  }
+  // Numeric type metadata is part of the actual branch effect, not merely
+  // the JSON projection. Compare it by the same local allocation origin.
+  effects.push(["numeric",...Array.from(freshN,([id,k])=>[k,tx.numericTags?.get(id)??null])]);
+  return {reads,writes,shapeReads,shapeWrites,unproven,effects:JSON.stringify(effects)};
+}
+
+function sameIdSet(a, b) {
+  return a.size === b.size && [...a].every(id => b.has(id));
+}
+
+function preflightHBranch(tx, source, plan, prepared, proof, index) {
   const probe = beginProbeTransaction(tx);
   const baselineRelations = new Set(probe.state.mo.relations.keys());
   const h = createFrameTx(probe, {
@@ -1519,6 +1773,7 @@ function preflightHBranch(tx, source, plan, prepared) {
 
   try {
     executePreparedBranch(probe, h, prepared);
+    retireFrameTx(probe, h);
   } catch (error) {
     if (error?.diagnostic) {
       record(tx, { op: "H-preflight", R: plan.slot.id, status: "REJECT", diagnostic: error.diagnostic });
@@ -1526,6 +1781,8 @@ function preflightHBranch(tx, source, plan, prepared) {
     throw error;
   }
 
+  if(proof) return scopeHFootprint(probe,probe.attemptedTrace,probe.readDependencies,
+    probe.shapeDependencies,prepared,plan,proof,index);
   return footprintFromTrace(probe.attemptedTrace, probe.readDependencies,
     [...(prepared.reads ?? []), ...plan.pathSlots], baselineRelations);
 }
@@ -1533,21 +1790,29 @@ function preflightHBranch(tx, source, plan, prepared) {
 function validateHBranchIndependence(tx, source, plans, prepared) {
   if (plans.length <= 1) return;
 
-  const footprints = plans.map((plan, index) => preflightHBranch(tx, source, plan, prepared[index]));
+  const proof = tx.profile === EXEC_PROFILE_PC3_S4 ? prepareBoundedHProof(tx, plans) : null;
+  const footprints = plans.map((plan, index) => preflightHBranch(tx, source, plan, prepared[index], proof, index));
   if (footprints.some(footprint => footprint.unproven)) {
     reject("H_UNPROVEN_INTERFERENCE");
   }
 
   for (let i = 0; i < footprints.length; i += 1) {
     for (let j = i + 1; j < footprints.length; j += 1) {
-      if (intersects(footprints[i].writes, footprints[j].writes)) {
+      if (intersects(footprints[i].writes, footprints[j].writes) ||
+          (proof && intersects(footprints[i].shapeWrites,footprints[j].shapeWrites))) {
         reject("H_WRITE_WRITE_CONFLICT");
       }
       if (intersects(footprints[i].writes, footprints[j].reads) ||
-          intersects(footprints[j].writes, footprints[i].reads)) {
+          intersects(footprints[j].writes, footprints[i].reads) ||
+          (proof && (shapeIntersects(footprints[i].shapeWrites,footprints[j].shapeReads) ||
+                     shapeIntersects(footprints[j].shapeWrites,footprints[i].shapeReads)))) {
         reject("H_READ_WRITE_CONFLICT");
       }
     }
+  }
+  if (proof) {
+    record(tx, { op: "H-proof", status: "OK", branches: footprints.map(f => ({ reads: [...f.reads].sort(), writes: [...f.writes].sort(), shapeReads:[...f.shapeReads].sort(), shapeWrites:[...f.shapeWrites].sort() })) });
+    return { ...proof, footprints };
   }
 }
 
@@ -1560,8 +1825,10 @@ function executeLambdaObject(tx, frameId, modelSlot) {
   const plans = planLValues(tx, frameId, branches.map(([key]) => key));
   const prepared = branches.map(([, slot]) => {
     const start = tx.readDependencies.length;
+    const shapeStart = tx.shapeDependencies?.length ?? 0;
     const term = prepareBranchTerm(tx, frameId, slot);
-    return { ...term, reads: [...new Set([...term.reads, ...tx.readDependencies.slice(start)])] };
+    return { ...term, reads: [...new Set([...term.reads, ...tx.readDependencies.slice(start)])],
+      ...(tx.shapeDependencies ? {shapes:tx.shapeDependencies.slice(shapeStart)} : {}) };
   });
 
   // R2 requires explicit warmup outside a multi-H family. A1 C-preparation
@@ -1570,7 +1837,7 @@ function executeLambdaObject(tx, frameId, modelSlot) {
   if (isA2Family(tx.profile) && branches.length > 1) {
     const preparationTrace = tx.attemptedTrace.slice(preparationTraceStart);
     if (preparationTrace.some(event => event.op === "host.load" ||
-        (isPC3(tx.profile) && event.op === "pc3-materialize"))) {
+        (isPC3(tx.profile) && tx.profile !== EXEC_PROFILE_PC3_S4 && event.op === "pc3-materialize"))) {
       record(tx, {
         op: "H-preparation",
         frame: frameId,
@@ -1587,11 +1854,14 @@ function executeLambdaObject(tx, frameId, modelSlot) {
   }
 
   const source = frameRecord(tx.state, frameId);
-  validateHBranchIndependence(tx, source, plans, prepared);
+  const proof = validateHBranchIndependence(tx, source, plans, prepared);
 
   for (let i = 0; i < branches.length; i += 1) {
     const [key, sourceSlot] = branches[i];
     const plan = plans[i];
+    const traceStart = tx.attemptedTrace.length;
+    const readStart = tx.readDependencies.length;
+    const shapeStart = tx.shapeDependencies?.length ?? 0;
     const h = createFrameTx(tx, {
       E: source.roles.E,
       O: source.roles.O,
@@ -1610,7 +1880,26 @@ function executeLambdaObject(tx, frameId, modelSlot) {
       preparedKind: prepared[i].kind,
       preparedSlot: prepared[i].slot?.id ?? null
     });
-    executePreparedBranch(tx, h, prepared[i]);
+    const previousDepth = tx.multiHDepth;
+    if (proof) tx.multiHDepth = (previousDepth ?? 0) + 1;
+    try {
+      executePreparedBranch(tx, h, prepared[i]);
+    } finally {
+      if (proof) tx.multiHDepth = previousDepth;
+    }
+    retireFrameTx(tx, h);
+    if (proof) {
+      const trace = tx.attemptedTrace.slice(traceStart);
+      const actual = scopeHFootprint(tx,trace,tx.readDependencies.slice(readStart),
+        tx.shapeDependencies.slice(shapeStart),prepared[i],plan,proof,i);
+      const expected = proof.footprints[i];
+      if (actual.unproven || !sameIdSet(actual.reads,expected.reads) ||
+          !sameIdSet(actual.writes,expected.writes) ||
+          !sameIdSet(actual.shapeReads,expected.shapeReads) ||
+          !sameIdSet(actual.shapeWrites,expected.shapeWrites) ||
+          actual.effects!==expected.effects) reject("H_EFFECT_DRIFT");
+      record(tx, { op: "H-effect-check", R: plan.slot.id, status: "OK" });
+    }
   }
 }
 
@@ -1646,8 +1935,9 @@ function executeEntity(tx, callerFrame, modelSlot) {
     preparedController: controller.kind === "ref" ? controller.slot.id : controllerSlot.id
   });
 
-  if (controller.kind === "ref") return executeSlot(tx, child, controller.slot);
-  return executeSlot(tx, child, controllerSlot);
+  const result = executeSlot(tx, child, controller.kind === "ref" ? controller.slot : controllerSlot);
+  retireFrameTx(tx, child);
+  return result;
 }
 
 function executeSlot(tx, frameId, slot) {
@@ -1668,7 +1958,7 @@ function executeSlot(tx, frameId, slot) {
     const admitted = isA2Family(tx.profile) ? A2_ADMITTED_PRIMITIVES : A1_ADMITTED_PRIMITIVES;
     if (admitted.has(name) || (isPC3(tx.profile) && name === "get") ||
         (isS2Family(tx.profile) && S2_CONDITIONALS.has(name)) ||
-        (tx.profile === EXEC_PROFILE_PC3_S3 && S3_PRIMITIVES.has(name))) return dispatchPrimitive(tx, frameId, name);
+        (isS3Family(tx.profile) && S3_PRIMITIVES.has(name))) return dispatchPrimitive(tx, frameId, name);
     if (!isA2Family(tx.profile)) reject("UNKNOWN_CONTROLLER");
     const resolved = resolveWithLoad(tx, frameId, name);
     record(tx, { op: "exec-address", frame: frameId, address: name, slot: resolved.slot.id });
@@ -1814,7 +2104,23 @@ export function executePC3S3(session, {entry} = {}) {
   return executeA2Family(session,entry,EXEC_PROFILE_PC3_S3);
 }
 
-function executeA2Family(session, entry, profile) {
+// S4 is isolated until the complete H/get/native-corpus gates pass.
+export function executePC3S4(session, {entry, growthGrant} = {}) {
+  return executeA2Family(session, entry, EXEC_PROFILE_PC3_S4, growthGrant);
+}
+
+function recordS4Accounting(tx,status) {
+  if(tx.profile!==EXEC_PROFILE_PC3_S4)return;
+  const budget=tx.executionBudget;
+  record(tx,{op:"execution-accounting",status,
+    fuelLimit:DEFAULT_EXECUTION_FUEL,fuelUsed:DEFAULT_EXECUTION_FUEL-budget.remaining,
+    probeFuel:budget.probeFuel,realFuel:DEFAULT_EXECUTION_FUEL-budget.remaining-budget.probeFuel,
+    materializationLimit:MATERIALIZATION_LIMIT,
+    materialized:MATERIALIZATION_LIMIT-tx.materializationRemaining,
+    probeMaterialized:budget.probeMaterialized});
+}
+
+function executeA2Family(session, entry, profile, growthGrant) {
   if (entry !== "EXEC") {
     return {
       session,
@@ -1829,7 +2135,16 @@ function executeA2Family(session, entry, profile) {
 
   const tx = beginTransaction(session, { profile });
   try {
-    if (profile === EXEC_PROFILE_PC3_S3 && !tx.numericTags) reject("NUMERIC_METADATA_REQUIRED");
+    if (isS3Family(profile) && !tx.numericTags) reject("NUMERIC_METADATA_REQUIRED");
+    if (profile === EXEC_PROFILE_PC3_S4 && growthGrant !== undefined) {
+      if (!growthGrant || Object.keys(growthGrant).sort().join(",") !== "iterator,owner,slot" ||
+          !Object.values(growthGrant).every(id => typeof id === "string" && id.length > 0) ||
+          tx.state.mo.relations.get(growthGrant.slot)?.target?.sort !== "N" ||
+          tx.state.mo.relations.get(growthGrant.slot)?.target?.id !== growthGrant.owner ||
+          !tx.state.mo.relations.has(growthGrant.iterator))
+        reject("GET_GROWTH_GRANT_INVALID");
+      tx.growthGrant = {...growthGrant};
+    }
     assertCanonicalSourceRoot(tx);
     const initial = appendJSON(tx, null, "a2-run-result-null");
     const runtime = createRuntimeSlot(tx, initial, "a2-run-result-slot");
@@ -1844,6 +2159,7 @@ function executeA2Family(session, entry, profile) {
     assertCanonicalSourceRoot(tx);
     const resultRelation = requireRelation(tx.state, runtime);
     const result = projectPlainJSON(tx.state.mo, resultRelation.target);
+    recordS4Accounting(tx,"OK");
     const next = committedSession(tx);
     return {
       session: next,
@@ -1856,6 +2172,7 @@ function executeA2Family(session, entry, profile) {
     };
   } catch (error) {
     if (!error?.diagnostic) throw error;
+    recordS4Accounting(tx,"REJECT");
     return {
       session,
       result: null,

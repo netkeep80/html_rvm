@@ -1,0 +1,780 @@
+{
+  "source": {
+    "$rel": [
+      {
+        "$obj": {
+          "$ref": "#/eq_entity_name"
+        },
+        "$rel": "="
+      },
+      {
+        "$obj": {
+          "rows": [
+            {
+              "FileName": "fixture-only",
+              "param11": {
+                "meas_count": 42
+              }
+            },
+            null
+          ]
+        },
+        "$rel": "="
+      },
+      {
+        "$obj": {
+          "$ref": "$rel/rows"
+        },
+        "$rel": {
+          "$rel/body": "foreachobj"
+        },
+        "$sub": [
+          {
+            "$obj": {
+              "$ref": "$obj"
+            },
+            "$rel": "is_null",
+            "$sub": {
+              "$ref": "$rel/obj_is_null"
+            }
+          },
+          {
+            "$obj": {
+              "$ref": "$rel/obj_is_null"
+            },
+            "$rel": "then",
+            "$sub": {
+              "$obj": [
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null
+              ],
+              "$rel": "=",
+              "$sub": {
+                "$ref": "$rel/result"
+              }
+            }
+          },
+          {
+            "$obj": {
+              "$ref": "$rel/obj_is_null"
+            },
+            "$rel": "else",
+            "$sub": {
+              "$obj": {
+                "$ref": "#/FullReportColumnsArray"
+              },
+              "$rel": {
+                "$rel/result": "foreachobj"
+              },
+              "$sub": [
+                {
+                  "$rel/func": {
+                    "$rel/$obj": {
+                      "$obj": {
+                        "$ref": "$obj"
+                      },
+                      "$rel": "="
+                    },
+                    "$rel/$rel": {
+                      "$obj": {
+                        "$ref": "#/eq_entity_name"
+                      },
+                      "$rel": "="
+                    }
+                  }
+                },
+                "$rel/func"
+              ]
+            }
+          },
+          {
+            "$obj": {
+              "$ref": "$rel/result"
+            },
+            "$rel": "="
+          }
+        ]
+      }
+    ]
+  },
+  "registry": {
+    "#": {
+      "FullReportColumnsArray": [
+        "$$obj/FileName",
+        "$$obj/param11/meas_count",
+        "$$obj/param11/1",
+        "$$obj/param11/2",
+        "$$obj/param11/3",
+        "$$obj/param11/etalon",
+        "$$obj/param6/1",
+        "$$obj/param6/2",
+        "$$obj/param6/3",
+        "$$obj/param6/etalon",
+        "$$obj/param1/1",
+        "$$obj/param1/2",
+        "$$obj/param1/3",
+        "$$obj/param1/etalon",
+        "$$obj/param7/1",
+        "$$obj/param7/2",
+        "$$obj/param7/3",
+        "$$obj/param7/etalon",
+        "$$obj/param12/1",
+        "$$obj/param12/2",
+        "$$obj/param12/3",
+        "$$obj/param12/etalon",
+        "$$obj/param9/1",
+        "$$obj/param9/2",
+        "$$obj/param9/3",
+        "$$obj/param9/etalon",
+        "$$obj/param37",
+        "$$obj/param2"
+      ],
+      "eq_entity_name": "="
+    }
+  },
+  "expected": {
+    "rows": [
+      {
+        "FileName": "fixture-only",
+        "param11": {
+          "meas_count": 42
+        }
+      },
+      null
+    ],
+    "body": [
+      [
+        "$$obj/FileName",
+        "$$obj/param11/meas_count",
+        "$$obj/param11/1",
+        "$$obj/param11/2",
+        "$$obj/param11/3",
+        "$$obj/param11/etalon",
+        "$$obj/param6/1",
+        "$$obj/param6/2",
+        "$$obj/param6/3",
+        "$$obj/param6/etalon",
+        "$$obj/param1/1",
+        "$$obj/param1/2",
+        "$$obj/param1/3",
+        "$$obj/param1/etalon",
+        "$$obj/param7/1",
+        "$$obj/param7/2",
+        "$$obj/param7/3",
+        "$$obj/param7/etalon",
+        "$$obj/param12/1",
+        "$$obj/param12/2",
+        "$$obj/param12/3",
+        "$$obj/param12/etalon",
+        "$$obj/param9/1",
+        "$$obj/param9/2",
+        "$$obj/param9/3",
+        "$$obj/param9/etalon",
+        "$$obj/param37",
+        "$$obj/param2"
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ]
+  },
+  "generated": [
+    {
+      "model": {
+        "$obj": "$$obj/FileName",
+        "$rel": "="
+      },
+      "result": "$$obj/FileName"
+    },
+    {
+      "model": {
+        "$obj": "$$obj/param11/meas_count",
+        "$rel": "="
+      },
+      "result": "$$obj/param11/meas_count"
+    },
+    {
+      "model": {
+        "$obj": "$$obj/param11/1",
+        "$rel": "="
+      },
+      "result": "$$obj/param11/1"
+    },
+    {
+      "model": {
+        "$obj": "$$obj/param11/2",
+        "$rel": "="
+      },
+      "result": "$$obj/param11/2"
+    },
+    {
+      "model": {
+        "$obj": "$$obj/param11/3",
+        "$rel": "="
+      },
+      "result": "$$obj/param11/3"
+    },
+    {
+      "model": {
+        "$obj": "$$obj/param11/etalon",
+        "$rel": "="
+      },
+      "result": "$$obj/param11/etalon"
+    },
+    {
+      "model": {
+        "$obj": "$$obj/param6/1",
+        "$rel": "="
+      },
+      "result": "$$obj/param6/1"
+    },
+    {
+      "model": {
+        "$obj": "$$obj/param6/2",
+        "$rel": "="
+      },
+      "result": "$$obj/param6/2"
+    },
+    {
+      "model": {
+        "$obj": "$$obj/param6/3",
+        "$rel": "="
+      },
+      "result": "$$obj/param6/3"
+    },
+    {
+      "model": {
+        "$obj": "$$obj/param6/etalon",
+        "$rel": "="
+      },
+      "result": "$$obj/param6/etalon"
+    },
+    {
+      "model": {
+        "$obj": "$$obj/param1/1",
+        "$rel": "="
+      },
+      "result": "$$obj/param1/1"
+    },
+    {
+      "model": {
+        "$obj": "$$obj/param1/2",
+        "$rel": "="
+      },
+      "result": "$$obj/param1/2"
+    },
+    {
+      "model": {
+        "$obj": "$$obj/param1/3",
+        "$rel": "="
+      },
+      "result": "$$obj/param1/3"
+    },
+    {
+      "model": {
+        "$obj": "$$obj/param1/etalon",
+        "$rel": "="
+      },
+      "result": "$$obj/param1/etalon"
+    },
+    {
+      "model": {
+        "$obj": "$$obj/param7/1",
+        "$rel": "="
+      },
+      "result": "$$obj/param7/1"
+    },
+    {
+      "model": {
+        "$obj": "$$obj/param7/2",
+        "$rel": "="
+      },
+      "result": "$$obj/param7/2"
+    },
+    {
+      "model": {
+        "$obj": "$$obj/param7/3",
+        "$rel": "="
+      },
+      "result": "$$obj/param7/3"
+    },
+    {
+      "model": {
+        "$obj": "$$obj/param7/etalon",
+        "$rel": "="
+      },
+      "result": "$$obj/param7/etalon"
+    },
+    {
+      "model": {
+        "$obj": "$$obj/param12/1",
+        "$rel": "="
+      },
+      "result": "$$obj/param12/1"
+    },
+    {
+      "model": {
+        "$obj": "$$obj/param12/2",
+        "$rel": "="
+      },
+      "result": "$$obj/param12/2"
+    },
+    {
+      "model": {
+        "$obj": "$$obj/param12/3",
+        "$rel": "="
+      },
+      "result": "$$obj/param12/3"
+    },
+    {
+      "model": {
+        "$obj": "$$obj/param12/etalon",
+        "$rel": "="
+      },
+      "result": "$$obj/param12/etalon"
+    },
+    {
+      "model": {
+        "$obj": "$$obj/param9/1",
+        "$rel": "="
+      },
+      "result": "$$obj/param9/1"
+    },
+    {
+      "model": {
+        "$obj": "$$obj/param9/2",
+        "$rel": "="
+      },
+      "result": "$$obj/param9/2"
+    },
+    {
+      "model": {
+        "$obj": "$$obj/param9/3",
+        "$rel": "="
+      },
+      "result": "$$obj/param9/3"
+    },
+    {
+      "model": {
+        "$obj": "$$obj/param9/etalon",
+        "$rel": "="
+      },
+      "result": "$$obj/param9/etalon"
+    },
+    {
+      "model": {
+        "$obj": "$$obj/param37",
+        "$rel": "="
+      },
+      "result": "$$obj/param37"
+    },
+    {
+      "model": {
+        "$obj": "$$obj/param2",
+        "$rel": "="
+      },
+      "result": "$$obj/param2"
+    }
+  ],
+  "controls": [
+    {
+      "id": "F01",
+      "source": {
+        "S": {
+          "a": 7,
+          "b": 2
+        },
+        "$rel": [
+          {
+            "$obj": {
+              "$ref": "$ent/S/a"
+            },
+            "$rel": "="
+          },
+          {
+            "$obj": "a",
+            "$rel": "erase",
+            "$sub": {
+              "$ref": "$ent/S"
+            }
+          }
+        ]
+      },
+      "R": 7,
+      "Safter": {
+        "b": 2
+      }
+    },
+    {
+      "id": "F04",
+      "source": {
+        "S": {
+          "a": [
+            1,
+            2
+          ],
+          "b": 2
+        },
+        "$rel": [
+          {
+            "$obj": {
+              "$ref": "$ent/S/a"
+            },
+            "$rel": "foreachobj",
+            "$sub": "="
+          },
+          {
+            "$obj": "a",
+            "$rel": "erase",
+            "$sub": {
+              "$ref": "$ent/S"
+            }
+          }
+        ]
+      },
+      "R": [
+        1,
+        2
+      ],
+      "Safter": {
+        "b": 2
+      }
+    },
+    {
+      "id": "G01",
+      "source": {
+        "S": [
+          7
+        ],
+        "$rel": [
+          {
+            "$obj": [
+              0,
+              1,
+              2
+            ],
+            "$rel": "foreachobj",
+            "$sub": {
+              "$obj": {
+                "$ref": "$obj"
+              },
+              "$rel": "get",
+              "$sub": {
+                "$ref": "$$ent/S"
+              }
+            }
+          }
+        ]
+      },
+      "R": [
+        7,
+        null,
+        null
+      ],
+      "Safter": [
+        7,
+        null,
+        null
+      ],
+      "growth": true
+    },
+    {
+      "id": "G02",
+      "source": {
+        "S": [
+          7
+        ],
+        "$rel": [
+          {
+            "$obj": [
+              0,
+              1,
+              2,
+              2
+            ],
+            "$rel": "foreachobj",
+            "$sub": {
+              "$obj": {
+                "$ref": "$obj"
+              },
+              "$rel": "get",
+              "$sub": {
+                "$ref": "$$ent/S"
+              }
+            }
+          }
+        ]
+      },
+      "R": [
+        7,
+        null,
+        null,
+        null
+      ],
+      "Safter": [
+        7,
+        null,
+        null
+      ],
+      "growth": true
+    },
+    {
+      "id": "HB01",
+      "source": {
+        "$rel": {
+          "$rel/a": {
+            "$rel/x": 1,
+            "$rel/y": 2
+          },
+          "$rel/b": {
+            "$rel/x": 3,
+            "$rel/y": 4
+          }
+        }
+      },
+      "R": {
+        "a": {
+          "x": 1,
+          "y": 2
+        },
+        "b": {
+          "x": 3,
+          "y": 4
+        }
+      }
+    },
+    {
+      "id": "HB03",
+      "source": {
+        "$rel": [
+          {
+            "$obj": {
+              "a": {
+                "x": 1,
+                "y": 2
+              },
+              "b": 0
+            },
+            "$rel": "="
+          },
+          {
+            "$rel/a": {
+              "$obj": "x",
+              "$rel": "erase"
+            },
+            "$rel/b": 3
+          }
+        ]
+      },
+      "R": {
+        "a": {
+          "y": 2
+        },
+        "b": 3
+      }
+    },
+    {
+      "id": "HB04",
+      "source": {
+        "$rel": [
+          {
+            "$obj": {
+              "a": [
+                1
+              ],
+              "b": 0
+            },
+            "$rel": "="
+          },
+          {
+            "$rel/a": {
+              "$obj": [
+                2,
+                3
+              ],
+              "$rel": "union"
+            },
+            "$rel/b": 4
+          }
+        ]
+      },
+      "R": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "b": 4
+      }
+    },
+    {
+      "id": "HB05",
+      "source": {
+        "$rel": [
+          {
+            "$obj": {
+              "a": {
+                "data": {},
+                "out": null
+              },
+              "b": 0
+            },
+            "$rel": "="
+          },
+          {
+            "$rel/a": {
+              "$rel/out": {
+                "$obj": "k",
+                "$rel": "get",
+                "$sub": {
+                  "$ref": "$$rel/a/data"
+                }
+              }
+            },
+            "$rel/b": 2
+          }
+        ]
+      },
+      "R": {
+        "a": {
+          "data": {
+            "k": null
+          },
+          "out": null
+        },
+        "b": 2
+      }
+    },
+    {
+      "id": "E02",
+      "source": {
+        "S": {
+          "func": null
+        },
+        "M": {
+          "$obj": 7,
+          "$rel": "="
+        },
+        "$rel": [
+          {
+            "$obj": {
+              "$ref": "$ent/M"
+            },
+            "$rel": "=",
+            "$sub": {
+              "$ref": "$ent/S/func"
+            }
+          },
+          "$ent/S/func",
+          {
+            "$obj": "json/null",
+            "$rel": "=",
+            "$sub": {
+              "$ref": "$ent/S/func/$rel"
+            }
+          },
+          {
+            "$ref": "$ent/S/func"
+          }
+        ]
+      },
+      "R": null,
+      "Safter": {
+        "func": {
+          "$obj": 7,
+          "$rel": "json/null"
+        }
+      }
+    },
+    {
+      "id": "E03",
+      "source": {
+        "D": 42,
+        "S": {
+          "func": null
+        },
+        "M": {
+          "$obj": {
+            "$ref": "$ent/D"
+          },
+          "$rel": "="
+        },
+        "$rel": [
+          {
+            "$obj": {
+              "$ref": "$ent/M"
+            },
+            "$rel": "=",
+            "$sub": {
+              "$ref": "$ent/S/func"
+            }
+          },
+          "$ent/S/func"
+        ]
+      },
+      "R": 42,
+      "Rtag": "unsigned",
+      "Safter": {
+        "func": {
+          "$obj": {
+            "$ref": "$ent/D"
+          },
+          "$rel": "="
+        }
+      }
+    }
+  ]
+}
