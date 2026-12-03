@@ -245,15 +245,15 @@ export function frameRE(state, frameId) {
   return { R: frameRoleValue(state, frameId, "R"), E: frameRoleValue(state, frameId, "E") };
 }
 
-export function createDuplet(state, { id, begin, end }) {
+function dupletAction({id,begin,end}){
+  return {
+    op:"createRelation",id,owner:normalizeEndpoint(begin),
+    label:DUPLET_LABEL,target:normalizeEndpoint(end)
+  };
+}
+export function createDuplet(state, {id,begin,end}) {
   validateE1State(state);
-  return moTransition(state, {
-    op: "createRelation",
-    id,
-    owner: normalizeEndpoint(begin),
-    label: DUPLET_LABEL,
-    target: normalizeEndpoint(end)
-  });
+  return moTransition(state,dupletAction({id,begin,end}));
 }
 
 export function readDuplet(state, id) {
@@ -673,6 +673,13 @@ class ReversibleE1Transaction {
     this.#marks.pop();this.#discard();
   }
   release(token){const m=this.#top(token);this.#mo.release(m.mo);this.#marks.pop();this.#discard();}
+  createDuplet(args){this.#open();return this.apply(dupletAction(args));}
+  frameRoleSlot(frameId,role){
+    this.#open();
+    const frame=frameRecord(this.#view,frameId);
+    this.#counts.frameReads++;
+    return P(frame.roles[requireRole(role)]);
+  }
   readFrame(id){
     this.#open();this.#counts.frameReads++;
     const f=this.#frames.get(id);return f?frameClone(f):undefined;
