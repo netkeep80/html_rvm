@@ -451,6 +451,52 @@ export function executeMOAtomically(state, actions) {
   };
 }
 
+// PC3-S5A: a compact, explicitly admitted creation-only transaction.
+// The same R0 applyAction establishes validity after each admitted action:
+// births cannot invalidate an existing reference, and setRoots checks all
+// endpoints and uniqueness. The final state is validated as a second check.
+// This API intentionally does not produce the reference per-action trace.
+const CREATION_BATCH_OPS = new Set(["createNode","createRelation","setRoots"]);
+export function executeMOCreationBatch(state, actions) {
+  validateMOState(state);
+  const inputActions = Array.isArray(actions) ? actions.length : null;
+  const receipt = (attempted,committed,rejectedAt,refusedAt=null) =>
+    ({format:"mo-creation-batch/1",inputActions,attempted,committed,rejectedAt,refusedAt});
+  const refuse = index => ({admission:"OUT_OF_SCOPE",state,outcome:null,
+    persistence:null,born:null,dead:null,receipt:receipt(0,0,null,index)});
+  if (!Array.isArray(actions)) return refuse(null);
+  for (let i=0;i<actions.length;i++) {
+    const a=actions[i];
+    if (!a || (Object.getPrototypeOf(a)!==Object.prototype && Object.getPrototypeOf(a)!==null) ||
+        !Object.hasOwn(a,"op") || !Object.values(Object.getOwnPropertyDescriptors(a)).every(d=>Object.hasOwn(d,"value")) ||
+        !CREATION_BATCH_OPS.has(a.op)) return refuse(i);
+  }
+  if (!actions.length) return {admission:"ADMITTED",state,
+    outcome:{status:"OK",diagnostic:null,return:null,semanticChange:false},
+    persistence:identityPersistence(state),born:{N:[],P:[]},dead:{N:[],P:[]},receipt:receipt(0,0,null)};
+  const draft=cloneMOState(state);
+  for (let i=0;i<actions.length;i++) {
+    try { applyAction(draft,actions[i]); }
+    catch (error) {
+      if (!(error instanceof Reject)) throw error;
+      return {admission:"ADMITTED",state,
+        outcome:{status:"REJECT",diagnostic:error.diagnostic,return:null,semanticChange:false},
+        persistence:identityPersistence(state),born:{N:[],P:[]},dead:{N:[],P:[]},receipt:receipt(i+1,0,i)};
+    }
+  }
+  // An invariant failure here is an implementation failure, not a new
+  // semantic rejection with an invented per-action ordinal.
+  validateMOState(draft);
+  const delta=birthDeath(state,draft);
+  const rootsChanged=state.roots.length!==draft.roots.length ||
+    state.roots.some((root,i)=>!sameEndpoint(root,draft.roots[i]));
+  const semanticChange=delta.born.N.length>0 || delta.born.P.length>0 || rootsChanged;
+  return {admission:"ADMITTED",state:draft,
+    persistence:persistence(state,draft),
+    outcome:{status:"OK",diagnostic:null,return:null,semanticChange},...delta,
+    receipt:receipt(actions.length,actions.length,null)};
+}
+
 function endpointJSON(endpoint) {
   return [endpoint.sort, endpoint.id];
 }
