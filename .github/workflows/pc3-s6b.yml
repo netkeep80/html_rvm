@@ -37,6 +37,10 @@ jobs:
           node --test tests/pc3-s6b.test.mjs
           export PC3_S6B_FIXTURES="$PWD/research/pc3-s6b/fixtures.json"
           export PC3_S6B_CORPUS="$PWD/.pc3/legacy/modules/console/test"
+          export PC3_S6B_DIFFERENCES="$PWD/research/pc3-s6b/legacy-differences.json"
+          test "$(git -C .pc3/legacy hash-object modules/console/test/catch.test.json)" = cf090bc2ca75e7a2f793673d84e7feed911a8ebf
+          test "$(git -C .pc3/legacy hash-object modules/console/test/throw.test.json)" = 75e381a22a3416b709b6e0e532f0b4b51c8db0c1
+          test "$(git -C .pc3/legacy hash-object modules/console/test/throw.rose.test.json)" = ab3459f68025d3726a6143daef49b4f0784328f1
           cat research/pc3-s6b/legacy.inc >> .pc3/legacy/modules/console/test/main.cpp
           cmake -S .pc3/legacy -B .pc3/build -DCMAKE_BUILD_TYPE=Release -DENABLE_VOCABULARY=OFF
           cmake --build .pc3/build --target rmvm.test --parallel 2

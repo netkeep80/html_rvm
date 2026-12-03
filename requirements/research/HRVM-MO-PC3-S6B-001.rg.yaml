@@ -19,3 +19,5 @@ relations:
     target: { kind: artifact, path: "research/pc3-s6b/legacy.inc" }
   - predicates: [ verified_by ]
     target: { kind: artifact, path: ".github/workflows/pc3-s6b.yml" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s6b/legacy-differences.json" }
