@@ -72,11 +72,12 @@ function indexed(state){
   apply(a){const r=t.apply(a);assert.equal(r.admission,"ADMITTED");return r.outcome;},
   batch(a){const r=t.applyBatch(a);assert.equal(r.admission,"ADMITTED");return r.outcome;}};
 }
-function makeNP(profile,n){
+function makeNP(profile,n,layout){
+ assert.ok(layout===undefined||["aggregate","hybrid"].includes(profile));
  if(profile==="reference")return reference(deserializeLosslessMO(dense(n)));
  if(profile==="indexed")return indexed(deserializeLosslessMO(dense(n)));
  assert.ok(["aggregate","hybrid"].includes(profile));
- const c=initialize({state:dense(n)},profile==="hybrid");
+ const c=initialize({state:dense(n)},profile==="hybrid",layout);
  return {observe:c.observe,count:c.count,apply:a=>c.step({api:"core",action:a}).outcome,
   batch:a=>c.step({api:"atomic",action:a}).outcome};
 }
@@ -87,8 +88,8 @@ function makeSparse(profile,n){
  const s=new SparseCarrier("A",profile.slice(7),n);
  assert.equal(s.bind(0,null),"o1");assert.equal(s.bind(n-1,7),"o2");return s;
 }
-function make(profile,n){
- if(npProfiles.includes(profile))return makeNP(profile,n);
+function make(profile,n,layout){
+ if(npProfiles.includes(profile))return makeNP(profile,n,layout);
  if(dProfiles.includes(profile))return makeD(profile,n);
  assert.ok(sparseProfiles.includes(profile));return makeSparse(profile,n);
 }
@@ -148,14 +149,14 @@ function sample(baseline){
  const m=process.memoryUsage(),absolute=Object.fromEntries(["heapUsed","external","arrayBuffers","rss"].map(k=>[k,m[k]]));
  return {absolute,delta:baseline?Object.fromEntries(Object.keys(absolute).map(k=>[k,absolute[k]-baseline[k]])):null};
 }
-function warm(profile){
- const c=make(profile,8);observe(c,profile,8);
+function warm(profile,layout){
+ const c=make(profile,8,layout);observe(c,profile,8);
  if(npProfiles.includes(profile))operations(c,8);
 }
-export function runCell(profile,n,rep){
- assert.ok(global.gc,"run with --expose-gc");warm(profile);
+export function runCell(profile,n,rep,layout){
+ assert.ok(global.gc,"run with --expose-gc");warm(profile,layout);
  const baseline=sample().absolute;
- const init=timed(()=>make(profile,n)),c=init.value;
+ const init=timed(()=>make(profile,n,layout)),c=init.value;
  const retained=sample(baseline),initial=observe(c,profile,n),afterObservation=sample(baseline);
  const ops=npProfiles.includes(profile)&&n<=1000?operations(c,n):null;
  const afterOps=sample(baseline);

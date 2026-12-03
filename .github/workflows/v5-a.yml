@@ -1,0 +1,35 @@
+name: V5-A — native lazy member maps
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+    branches: [main]
+    paths:
+      - "research/v5-a/**"
+      - "research/v4-a/**"
+      - "research/pj-x2a/**"
+      - "tests/v5-a.test.mjs"
+      - ".github/workflows/v5-a.yml"
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "24"
+      - name: Native semantic controls and paired measurements
+        run: |
+          set -euo pipefail
+          node --test tests/v5-a.test.mjs
+          node research/v5-a/run.mjs v5-a-evidence/measurements.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: v5-a-native-measurements
+          path: v5-a-evidence/measurements.json
+          if-no-files-found: error
