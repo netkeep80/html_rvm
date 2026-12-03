@@ -565,9 +565,9 @@ function pc3UniqueOwner(tx, slot, owner, ancestor = false) {
 
 // Follow structural ownership, not the lexical address used to reach S.
 // A get reached through a context role still has the same structural ancestors.
-function pc3UniqueStructuralAncestry(tx, slot, owner) {
+function pc3UniqueStructuralAncestry(tx, slot, owner, initialIsAncestor = false) {
   const seen = new Set([owner.id]);
-  let incoming = pc3UniqueOwner(tx, slot, owner);
+  let incoming = pc3UniqueOwner(tx, slot, owner, initialIsAncestor);
   while (incoming.owner.sort === "N" &&
       (incoming.label.kind === "key" || incoming.label.kind === "index")) {
     const parent = incoming.owner;
@@ -1535,7 +1535,62 @@ function intersects(a, b) {
   return false;
 }
 
-function preflightHBranch(tx, source, plan, prepared) {
+// HC: common destination preparation is admitted, but branch body membership
+// changes on baseline owners remain forbidden until the next S4 increment.
+// Thus baseline P read/write footprints suffice for this narrow effect class.
+function prepareBoundedHProof(tx, plans) {
+  const baselineRelations = new Set(tx.state.mo.relations.keys());
+  const baselineNodes = new Set(tx.state.mo.nodes.keys());
+  const regions = plans.map(plan => collectStructuralClosure(tx, plan.slot));
+  for (let i = 0; i < regions.length; i++) {
+    const region = regions[i];
+    for (let j = i + 1; j < regions.length; j++) {
+      if (setIntersects(region.P, regions[j].P) ||
+          compoundIntersection(tx, region.N, regions[j].N))
+        reject("H_UNPROVEN_INTERFERENCE");
+    }
+    // A compound in the mutable destination region must not be shared by an
+    // external occurrence. Scalar N sharing is harmless for P rebinding.
+    for (const [id, relation] of tx.state.mo.relations) {
+      if (!relation.bound || relation.target.sort !== "N" ||
+          !region.N.has(relation.target.id) || region.P.has(id)) continue;
+      const kind = tx.state.mo.nodes.get(relation.target.id)?.kind;
+      if (kind === "array" || kind === "object") reject("H_UNPROVEN_INTERFERENCE");
+    }
+    // Check actual structural ancestry even if a different lexical path
+    // reaches the same container. An outer owner is not granted write access.
+    const dest = requireRelation(tx.state, plans[i].slot);
+    if (dest.owner.sort === "N" &&
+        (dest.label.kind === "key" || dest.label.kind === "index"))
+      pc3UniqueStructuralAncestry(tx, plans[i].slot, dest.owner, true);
+  }
+  return { baselineRelations, baselineNodes, regions };
+}
+
+function scopeHFootprint(trace, footprint, proof, index) {
+  const { baselineRelations, baselineNodes, regions } = proof;
+  const reads = new Set([...footprint.reads].filter(id => baselineRelations.has(id)));
+  const writes = new Set([...footprint.writes].filter(id => baselineRelations.has(id)));
+  let unproven = footprint.unproven;
+  for (const id of writes) if (!regions[index].P.has(id)) unproven = true;
+  for (const event of trace) {
+    for (const action of [...(event.action ? [event.action] : []), ...(event.actions ?? [])]) {
+      if (action.op === "createRelation" &&
+          ((action.owner?.sort === "N" && baselineNodes.has(action.owner.id)) ||
+           (action.owner?.sort === "P" && baselineRelations.has(action.owner.id))))
+        unproven = true;
+      if ((action.op === "deleteRelation" || action.op === "unbindRelation") &&
+          baselineRelations.has(action.id)) unproven = true;
+    }
+  }
+  return { reads, writes, unproven };
+}
+
+function sameIdSet(a, b) {
+  return a.size === b.size && [...a].every(id => b.has(id));
+}
+
+function preflightHBranch(tx, source, plan, prepared, proof, index) {
   const probe = beginProbeTransaction(tx);
   const baselineRelations = new Set(probe.state.mo.relations.keys());
   const h = createFrameTx(probe, {
@@ -1555,14 +1610,16 @@ function preflightHBranch(tx, source, plan, prepared) {
     throw error;
   }
 
-  return footprintFromTrace(probe.attemptedTrace, probe.readDependencies,
+  const footprint = footprintFromTrace(probe.attemptedTrace, probe.readDependencies,
     [...(prepared.reads ?? []), ...plan.pathSlots], baselineRelations);
+  return proof ? scopeHFootprint(probe.attemptedTrace, footprint, proof, index) : footprint;
 }
 
 function validateHBranchIndependence(tx, source, plans, prepared) {
   if (plans.length <= 1) return;
 
-  const footprints = plans.map((plan, index) => preflightHBranch(tx, source, plan, prepared[index]));
+  const proof = tx.profile === EXEC_PROFILE_PC3_S4 ? prepareBoundedHProof(tx, plans) : null;
+  const footprints = plans.map((plan, index) => preflightHBranch(tx, source, plan, prepared[index], proof, index));
   if (footprints.some(footprint => footprint.unproven)) {
     reject("H_UNPROVEN_INTERFERENCE");
   }
@@ -1577,6 +1634,10 @@ function validateHBranchIndependence(tx, source, plans, prepared) {
         reject("H_READ_WRITE_CONFLICT");
       }
     }
+  }
+  if (proof) {
+    record(tx, { op: "H-proof", status: "OK", branches: footprints.map(f => ({ reads: [...f.reads].sort(), writes: [...f.writes].sort() })) });
+    return { ...proof, footprints };
   }
 }
 
@@ -1599,7 +1660,7 @@ function executeLambdaObject(tx, frameId, modelSlot) {
   if (isA2Family(tx.profile) && branches.length > 1) {
     const preparationTrace = tx.attemptedTrace.slice(preparationTraceStart);
     if (preparationTrace.some(event => event.op === "host.load" ||
-        (isPC3(tx.profile) && event.op === "pc3-materialize"))) {
+        (isPC3(tx.profile) && tx.profile !== EXEC_PROFILE_PC3_S4 && event.op === "pc3-materialize"))) {
       record(tx, {
         op: "H-preparation",
         frame: frameId,
@@ -1616,11 +1677,13 @@ function executeLambdaObject(tx, frameId, modelSlot) {
   }
 
   const source = frameRecord(tx.state, frameId);
-  validateHBranchIndependence(tx, source, plans, prepared);
+  const proof = validateHBranchIndependence(tx, source, plans, prepared);
 
   for (let i = 0; i < branches.length; i += 1) {
     const [key, sourceSlot] = branches[i];
     const plan = plans[i];
+    const traceStart = tx.attemptedTrace.length;
+    const readStart = tx.readDependencies.length;
     const h = createFrameTx(tx, {
       E: source.roles.E,
       O: source.roles.O,
@@ -1641,6 +1704,16 @@ function executeLambdaObject(tx, frameId, modelSlot) {
     });
     executePreparedBranch(tx, h, prepared[i]);
     retireFrameTx(tx, h);
+    if (proof) {
+      const trace = tx.attemptedTrace.slice(traceStart);
+      const actual = scopeHFootprint(trace, footprintFromTrace(trace,
+        tx.readDependencies.slice(readStart), [...prepared[i].reads, ...plan.pathSlots],
+        proof.baselineRelations), proof, i);
+      const expected = proof.footprints[i];
+      if (actual.unproven || !sameIdSet(actual.reads, expected.reads) ||
+          !sameIdSet(actual.writes, expected.writes)) reject("H_EFFECT_DRIFT");
+      record(tx, { op: "H-effect-check", R: plan.slot.id, status: "OK" });
+    }
   }
 }
 

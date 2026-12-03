@@ -93,3 +93,36 @@ for(const [id,exec] of [["F06","$ent/S/func"],["F07",ref("$ent/S/func")]]) test(
   assert.deepEqual(projectPlainJSON(mo,func.target),model);
   assert.ok(result.committedTrace.some(e=>e.op===(id==="F06"?"exec-address":"exec-ref")));
 });
+
+function hSource(branches,extra={}) {return {...extra,$rel:branches};}
+function rejectH(source,diagnostic,options={}) {
+  const session=createPC3S3Session(source,options);
+  const result=rollback(session,executePC3S4,diagnostic);
+  assert.ok(!result.attemptedTrace.some(e=>e.op==="H-route"));
+}
+for(const [id,prefix,expected] of [
+  ["HC01","",{a:1,b:2}],
+  ["HC02","FileInfo/",{FileInfo:{a:1,b:2}}]
+]) test("PC3-S4 "+id+" shared preparation",()=>{
+  const session=createPC3S3Session(hSource({["$rel/"+prefix+"a"]:1,["$rel/"+prefix+"b"]:2}));
+  rollback(session,executePC3S3,"H_UNPROVEN_INTERFERENCE");
+  const result=run(session);
+  liveFrames(session,result);
+  assert.deepEqual(result.result,expected);
+  assert.equal(result.committedTrace.filter(e=>e.op==="H-effect-check").length,2);
+});
+test("PC3-S4 HC03 aliased destination",()=>{
+  rejectH(hSource({"$rel/a":1,"$sub/a":2}),"H_ALIAS_CONFLICT");
+});
+test("PC3-S4 HC04 prefix overlap",()=>{
+  rejectH(hSource({"$rel/a":1,"$rel/a/b":2}),"H_PREFIX_CONFLICT");
+});
+test("PC3-S4 HC05 cold host preparation",()=>{
+  rejectH(hSource({"$rel/a":ref("cold"),"$rel/b":2}),"H_UNPROVEN_INTERFERENCE",{registry:{cold:1}});
+});
+test("PC3-S4 HC06 nonlocal baseline write",()=>{
+  rejectH(hSource({"$rel/a":{$obj:9,$rel:"=",$sub:ref("$ent/S")},"$rel/b":2},{S:7}),"H_UNPROVEN_INTERFERENCE");
+});
+test("PC3-S4 HC07 sibling read/write",()=>{
+  rejectH(hSource({"$rel/a":1,"$rel/b":copy("$$rel/a")}),"H_READ_WRITE_CONFLICT");
+});
