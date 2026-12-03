@@ -1,0 +1,692 @@
+[
+  {
+    "id": "A01",
+    "source": {
+      "$obj": 7,
+      "$rel": "="
+    },
+    "result": 7
+  },
+  {
+    "id": "A02",
+    "source": {
+      "$obj": "$ent/A",
+      "$rel": "="
+    },
+    "result": "$ent/A"
+  },
+  {
+    "id": "A03",
+    "source": [
+      {
+        "$obj": 7,
+        "$rel": "="
+      },
+      {
+        "$rel": "="
+      }
+    ],
+    "result": 7
+  },
+  {
+    "id": "A04",
+    "source": [
+      {
+        "$obj": 7,
+        "$rel": "="
+      },
+      {
+        "$obj": null,
+        "$rel": "="
+      }
+    ],
+    "result": null
+  },
+  {
+    "id": "A05",
+    "source": {
+      "$obj": {
+        "$ref": "$ent/A"
+      },
+      "$rel": "="
+    },
+    "result": {
+      "$ref": "$ent/A"
+    }
+  },
+  {
+    "id": "A06",
+    "source": {
+      "$obj": {
+        "$obj": 1,
+        "$objref": "not-a-ref",
+        "$rel": "="
+      },
+      "$rel": "="
+    },
+    "result": {
+      "$obj": 1,
+      "$objref": "not-a-ref",
+      "$rel": "="
+    }
+  },
+  {
+    "id": "A07",
+    "source": {
+      "A": {
+        "x": 1
+      },
+      "B": {
+        "x": 1
+      },
+      "$objref": "$ent/A/x",
+      "$rel": "="
+    },
+    "result": 1,
+    "identityAddress": "$ent/A/x",
+    "legacy": {
+      "A": {
+        "x": 1
+      },
+      "B": {
+        "x": 1
+      },
+      "$obj": {
+        "$ref": "$ent/A/x"
+      },
+      "$rel": "="
+    }
+  },
+  {
+    "id": "A08",
+    "source": {
+      "A": {
+        "0": 4
+      },
+      "$objref": "$ent/A/0",
+      "$rel": "="
+    },
+    "result": 4,
+    "identityAddress": "$ent/A/0",
+    "legacy": {
+      "A": {
+        "0": 4
+      },
+      "$obj": {
+        "$ref": "$ent/A/0"
+      },
+      "$rel": "="
+    }
+  },
+  {
+    "id": "A09",
+    "source": {
+      "A": [
+        4
+      ],
+      "$objref": "$ent/A/0",
+      "$rel": "="
+    },
+    "result": 4,
+    "identityAddress": "$ent/A/0"
+  },
+  {
+    "id": "A10",
+    "source": {
+      "A": {
+        "a/b~": 3
+      },
+      "$objref": "$ent/A/a~1b~0",
+      "$rel": "="
+    },
+    "result": 3,
+    "identityAddress": "$ent/A/a~1b~0"
+  },
+  {
+    "id": "A11",
+    "source": {
+      "$objref": "$ent/missing",
+      "$rel": "="
+    },
+    "diagnostic": "MISSING_CONTEXT_PATH"
+  },
+  {
+    "id": "A12",
+    "source": {
+      "$objref": "$ent/a~2",
+      "$rel": "="
+    },
+    "diagnostic": "INVALID_CONTEXT_PATH"
+  },
+  {
+    "id": "A13",
+    "source": {
+      "$objref": null,
+      "$rel": "="
+    },
+    "diagnostic": "PC4_OBJREF_TYPE"
+  },
+  {
+    "id": "A14",
+    "source": {
+      "$objref": 5,
+      "$rel": "="
+    },
+    "diagnostic": "PC4_OBJREF_TYPE"
+  },
+  {
+    "id": "A15",
+    "source": {
+      "$obj": null,
+      "$objref": "missing/global",
+      "$rel": {
+        "$ref": "missing/controller"
+      },
+      "$sub": {
+        "$ref": "$rel/created"
+      }
+    },
+    "diagnostic": "PC4_OBJ_ROLE_CONFLICT",
+    "noPreparation": true
+  },
+  {
+    "id": "A16",
+    "source": {
+      "$objref": null,
+      "$obj": null,
+      "$rel": "="
+    },
+    "diagnostic": "PC4_OBJ_ROLE_CONFLICT",
+    "noPreparation": true
+  },
+  {
+    "id": "A17",
+    "source": {
+      "$objref": "$ent/A",
+      "$obj": {
+        "$ref": "$ent/A"
+      },
+      "$rel": "=",
+      "A": 1
+    },
+    "diagnostic": "PC4_OBJ_ROLE_CONFLICT",
+    "noPreparation": true
+  },
+  {
+    "id": "A18",
+    "source": {
+      "$objref": "$ent/A"
+    },
+    "diagnostic": "NO_CONTROLLER"
+  },
+  {
+    "id": "A19",
+    "source": {
+      "A": 3,
+      "B": 4,
+      "$rel": {
+        "$rel/a": {
+          "$objref": "$ent/A",
+          "$rel": "="
+        },
+        "$rel/b": {
+          "$objref": "$ent/B",
+          "$rel": "="
+        }
+      }
+    },
+    "result": {
+      "a": 3,
+      "b": 4
+    }
+  },
+  {
+    "id": "A20",
+    "source": {
+      "$obj": [
+        1,
+        2
+      ],
+      "$rel": "foreachobj",
+      "$sub": {
+        "$objref": "$obj",
+        "$rel": "="
+      }
+    },
+    "result": [
+      1,
+      2
+    ]
+  },
+  {
+    "id": "A21",
+    "source": {
+      "model": {
+        "$obj": 42,
+        "$rel": "="
+      },
+      "$rel": {
+        "$objref": "$ent/model",
+        "$rel": "VIEW",
+        "$sub": {
+          "$ref": "$rel/out"
+        }
+      }
+    },
+    "result": {
+      "out": 42
+    }
+  },
+  {
+    "id": "A22",
+    "source": {
+      "row": {
+        "a": 3,
+        "b": 4
+      },
+      "func": {
+        "$objref": "$ent/row/a",
+        "$rel": "="
+      },
+      "$rel": [
+        {
+          "$rel/first": {
+            "$ref": "$ent/func"
+          }
+        },
+        {
+          "$obj": "$ent/row/b",
+          "$rel": "=",
+          "$sub": {
+            "$ref": "$ent/func/$objref"
+          }
+        },
+        {
+          "$rel/second": {
+            "$ref": "$ent/func"
+          }
+        }
+      ]
+    },
+    "result": {
+      "first": 3,
+      "second": 4
+    },
+    "sameModel": true,
+    "sourceAfter": {
+      "row": {
+        "a": 3,
+        "b": 4
+      },
+      "func": {
+        "$objref": "$ent/row/b",
+        "$rel": "="
+      },
+      "$rel": [
+        {
+          "$rel/first": {
+            "$ref": "$ent/func"
+          }
+        },
+        {
+          "$obj": "$ent/row/b",
+          "$rel": "=",
+          "$sub": {
+            "$ref": "$ent/func/$objref"
+          }
+        },
+        {
+          "$rel/second": {
+            "$ref": "$ent/func"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "A23",
+    "source": {
+      "row": {
+        "a": 3
+      },
+      "func": {
+        "$obj": "LITERAL",
+        "$rel": "="
+      },
+      "$rel": [
+        {
+          "$rel/first": {
+            "$ref": "$ent/func"
+          }
+        },
+        {
+          "$obj": "$obj",
+          "$rel": "erase",
+          "$sub": {
+            "$ref": "$ent/func"
+          }
+        },
+        {
+          "$obj": "$ent/row/a",
+          "$rel": "=",
+          "$sub": {
+            "$ref": "$ent/func/$objref"
+          }
+        },
+        {
+          "$rel/second": {
+            "$ref": "$ent/func"
+          }
+        }
+      ]
+    },
+    "result": {
+      "first": "LITERAL",
+      "second": 3
+    },
+    "sameModel": true,
+    "sourceAfter": {
+      "row": {
+        "a": 3
+      },
+      "func": {
+        "$objref": "$ent/row/a",
+        "$rel": "="
+      },
+      "$rel": [
+        {
+          "$rel/first": {
+            "$ref": "$ent/func"
+          }
+        },
+        {
+          "$obj": "$obj",
+          "$rel": "erase",
+          "$sub": {
+            "$ref": "$ent/func"
+          }
+        },
+        {
+          "$obj": "$ent/row/a",
+          "$rel": "=",
+          "$sub": {
+            "$ref": "$ent/func/$objref"
+          }
+        },
+        {
+          "$rel/second": {
+            "$ref": "$ent/func"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "A24",
+    "source": {
+      "row": {
+        "a": 3
+      },
+      "func": {
+        "$obj": "LITERAL",
+        "$rel": "="
+      },
+      "$rel": [
+        {
+          "$rel/first": {
+            "$ref": "$ent/func"
+          }
+        },
+        {
+          "$obj": "$ent/row/a",
+          "$rel": "=",
+          "$sub": {
+            "$ref": "$ent/func/$objref"
+          }
+        },
+        {
+          "$rel/second": {
+            "$ref": "$ent/func"
+          }
+        }
+      ]
+    },
+    "diagnostic": "PC4_OBJ_ROLE_CONFLICT",
+    "lateConflict": true
+  },
+  {
+    "id": "A25",
+    "source": {
+      "a": {
+        "x": 1
+      },
+      "b": {
+        "x": 1
+      },
+      "$rel": [
+        {
+          "$objref": "$ent/a",
+          "$rel": "=",
+          "$sub": {
+            "$ref": "$ent/b"
+          }
+        },
+        {
+          "$obj": 9,
+          "$rel": "=",
+          "$sub": {
+            "$ref": "$ent/a/x"
+          }
+        },
+        {
+          "$rel/result": {
+            "$objref": "$ent/b",
+            "$rel": "="
+          }
+        }
+      ]
+    },
+    "result": {
+      "result": {
+        "x": 1
+      }
+    },
+    "alias": false,
+    "sourceAfter": {
+      "a": {
+        "x": 9
+      },
+      "b": {
+        "x": 1
+      },
+      "$rel": [
+        {
+          "$objref": "$ent/a",
+          "$rel": "=",
+          "$sub": {
+            "$ref": "$ent/b"
+          }
+        },
+        {
+          "$obj": 9,
+          "$rel": "=",
+          "$sub": {
+            "$ref": "$ent/a/x"
+          }
+        },
+        {
+          "$rel/result": {
+            "$objref": "$ent/b",
+            "$rel": "="
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "A26",
+    "source": {
+      "a": {
+        "x": 1
+      },
+      "b": {
+        "x": 1
+      },
+      "$rel": [
+        {
+          "$objref": "$ent/a",
+          "$rel": "ALIAS",
+          "$sub": {
+            "$ref": "$ent/b"
+          }
+        },
+        {
+          "$obj": 9,
+          "$rel": "=",
+          "$sub": {
+            "$ref": "$ent/a/x"
+          }
+        },
+        {
+          "$rel/result": {
+            "$objref": "$ent/b",
+            "$rel": "="
+          }
+        }
+      ]
+    },
+    "result": {
+      "result": {
+        "x": 9
+      }
+    },
+    "alias": true,
+    "sourceAfter": {
+      "a": {
+        "x": 9
+      },
+      "b": {
+        "x": 9
+      },
+      "$rel": [
+        {
+          "$objref": "$ent/a",
+          "$rel": "ALIAS",
+          "$sub": {
+            "$ref": "$ent/b"
+          }
+        },
+        {
+          "$obj": 9,
+          "$rel": "=",
+          "$sub": {
+            "$ref": "$ent/a/x"
+          }
+        },
+        {
+          "$rel/result": {
+            "$objref": "$ent/b",
+            "$rel": "="
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "A27",
+    "source": {
+      "A": 7,
+      "func": {
+        "$objref": "$ent/A",
+        "$rel": "="
+      },
+      "$rel": [
+        {
+          "$rel/first": {
+            "$ref": "$ent/func"
+          }
+        },
+        {
+          "$obj": 9,
+          "$rel": "=",
+          "$sub": {
+            "$ref": "$ent/A"
+          }
+        },
+        {
+          "$rel/second": {
+            "$ref": "$ent/func"
+          }
+        }
+      ]
+    },
+    "result": {
+      "first": 7,
+      "second": 9
+    },
+    "sameModel": true,
+    "sourceAfter": {
+      "A": 9,
+      "func": {
+        "$objref": "$ent/A",
+        "$rel": "="
+      },
+      "$rel": [
+        {
+          "$rel/first": {
+            "$ref": "$ent/func"
+          }
+        },
+        {
+          "$obj": 9,
+          "$rel": "=",
+          "$sub": {
+            "$ref": "$ent/A"
+          }
+        },
+        {
+          "$rel/second": {
+            "$ref": "$ent/func"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "A28",
+    "source": {
+      "A": 3,
+      "$rel": [
+        {
+          "$rel/x": {
+            "$obj": 1,
+            "$objref": "$ent/A",
+            "$rel": "="
+          },
+          "$rel/y": {
+            "$obj": 2,
+            "$rel": "="
+          }
+        }
+      ]
+    },
+    "diagnostic": "PC4_OBJ_ROLE_CONFLICT"
+  },
+  {
+    "id": "A29",
+    "source": {
+      "A": 3,
+      "$objref": "$ent/A",
+      "$rel": "="
+    },
+    "result": 3,
+    "identityAddress": "$ent/A",
+    "legacy": {
+      "A": 3,
+      "$obj": {
+        "$ref": "$ent/A"
+      },
+      "$rel": "="
+    }
+  }
+]
