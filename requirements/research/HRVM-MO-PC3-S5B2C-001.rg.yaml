@@ -1,0 +1,19 @@
+format: repo-guard/requirement-v1
+id: HRVM-MO-PC3-S5B2C-001
+normative: "### HRVM-MO-PC3-S5B2C-001 — PC3 S5B2c MUST exercise the actual pinned historical registry through the indexed S4 runtime, verify full cold import identities and projection, warm read/modify/H execution, late rollback and explicit measured computational costs, without altering mathematical semantics, execution limits or full trace policy."
+lifecycle: { accepted: false, current: false, published: false }
+relations:
+  - predicates: [ derives_from ]
+    target: { kind: requirement, id: HRVM-MO-PC3-S5B2B-001 }
+  - predicates: [ derives_from ]
+    target: { kind: requirement, id: HRVM-MO-PC3-S5A-001 }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc3-s5b2c/README.md" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc3-s5b2c/driver.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "tests/pc3-s5b2c.test.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "research/pc3-s5b2c/full-registry.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: ".github/workflows/pc3-s5b2c.yml" }
