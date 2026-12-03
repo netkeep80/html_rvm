@@ -37,6 +37,9 @@ const EXEC_PROFILE_PC3_S3 = "PC3_S3";
 const EXEC_PROFILE_PC3_S4 = "PC3_S4";
 const S6_CLOCK = "steady_clock/microseconds";
 const S6B_PROFILE = "exceptions-output";
+const S6B_TEXT_PROFILE = "exceptions-output-text";
+const S6B_TEXT_PRIMITIVES = new Set(["tag","xml"]);
+const S6B_TEXT_LIMIT = 1048576;
 const S6B_PRIMITIVES = new Set(["throw","catch","print"]);
 const isS3Family = profile => profile === EXEC_PROFILE_PC3_S3 || profile === EXEC_PROFILE_PC3_S4;
 const isS2Family = profile => profile === EXEC_PROFILE_PC3_S2 || isS3Family(profile);
@@ -510,7 +513,9 @@ function appendJSON(tx, value, label = "append-json", tags) {
 
 function createRuntimeSlot(tx, initial, kind = "runtime-slot") {
   // Kernel-only scratch allocation; never grants access to the source root.
-  if (tx.capability && !(isS2Family(tx.profile) && kind === "where-bool-slot"))
+  const textScratch=kind==="s6b-text-scratch"&&tx.s6bProfile===S6B_TEXT_PROFILE;
+  if (tx.capability && !(isS2Family(tx.profile) && kind === "where-bool-slot") &&
+      !(textScratch&&initial.sort==="N"&&tx.capability.ownedN.has(initial.id)))
     reject("ITERATOR_UNPROVEN_EFFECT");
   const id = freshRelation(tx);
   const args={id,begin:canonicalSourceRootFromState(tx.state),end:initial};
@@ -519,6 +524,7 @@ function createRuntimeSlot(tx, initial, kind = "runtime-slot") {
     ...(tx.profile === EXEC_PROFILE_PC3_S4 ? {initial: endpointCopy(initial)} : {}) });
   if (created.outcome.status !== "OK") reject(created.outcome.diagnostic ?? "RUNTIME_SLOT_CREATE");
   if(!tx.backend)tx.state = created.state;
+  if(textScratch&&tx.capability)tx.capability.ownedP.add(id);
   assertCanonicalSourceRoot(tx);
   return P(id);
 }
@@ -1703,6 +1709,62 @@ function s6bPayload(tx,slot){
   const value=projectValue(tx,root);
   return {value,tags:captureNumericTags(tx,root)};
 }
+// Bounded raw text projection; this is not an XML parser or an escaping API.
+function s6bTextBuilder(){
+  let bytes=0;const chunks=[];
+  return {push(s){bytes+=utf8Size(s);if(bytes>S6B_TEXT_LIMIT)reject("S6B_TEXT_LIMIT");chunks.push(s);},finish(){return chunks.join("");}};
+}
+function s6bDump(value,tags,emit,path=[]){
+  if(typeof value==="number"){
+    const tag=tags.get(JSON.stringify(path));checkNumericTag(value,tag);
+    let text=tag==="float:-0"?"-0.0":String(value);
+    if(tag==="float"&&!/[.eE]/.test(text))text+=".0";
+    emit(text);return;
+  }
+  if(Array.isArray(value)){
+    emit("[");value.forEach((v,i)=>{if(i)emit(",");s6bDump(v,tags,emit,[...path,i]);});emit("]");return;
+  }
+  if(value!==null&&typeof value==="object"){
+    emit("{");Object.keys(value).sort().forEach((k,i)=>{if(i)emit(",");emit(JSON.stringify(k));emit(":");s6bDump(value[k],tags,emit,[...path,k]);});emit("}");return;
+  }
+  emit(JSON.stringify(value));
+}
+function primitiveS6bText(tx,frameId,name){
+  if(tx.isProbe||tx.multiHDepth)reject("S6B_H_UNPROVEN_EFFECT");
+  const frame=frameRecord(tx.state,frameId);
+  if(frame.parent===null)reject("S6B_TAG_PARENT_REQUIRED");
+  const caller=frameRecord(tx.state,frame.parent);
+  const O=P(frame.roles.O),R=P(frame.roles.R),S=P(frame.roles.S);
+  if(O.id===R.id||S.id===R.id)reject("S6B_TAG_OVERLAP");
+  if(tx.capability&&!tx.capability.ownedP.has(R.id))reject("ITERATOR_FOREIGN_WRITE");
+  const rc=collectStructuralClosure(tx,R);
+  for(const p of [O,S]){
+    const c=collectStructuralClosure(tx,p);
+    if(setIntersects(rc.P,c.P)||compoundIntersection(tx,rc.N,c.N))reject("S6B_TAG_OVERLAP");
+  }
+  const desc=s6bPayload(tx,S),d=desc.value;
+  const valid=s=>typeof s==="string"&&/^[A-Za-z_][A-Za-z0-9_.:-]*$/.test(s);
+  if(!d||typeof d!=="object"||Array.isArray(d)||!Object.hasOwn(d,"<>")||!valid(d["<>"])||
+     Object.keys(d).some(k=>k!=="<>"&&!valid(k)))reject("S6B_TAG_DESCRIPTOR");
+  const prior=readRelation(tx,R).target;
+  const prefix=projectValue(tx,prior);
+  const out=s6bTextBuilder();
+  out.push(typeof prefix==="string"&&prefix.length?prefix:name==="xml"?'<?xml version="1.0" encoding="UTF-8"?>':"");
+  out.push("<"+d["<>"]);
+  for(const k of Object.keys(d).sort())if(k!=="<>"){out.push(" "+k+"=");s6bDump(d[k],desc.tags,out.push,[k]);}
+  out.push(">");
+  const scratch=createRuntimeSlot(tx,appendJSON(tx,null,"s6b-text-initial"),"s6b-text-scratch");
+  const child=createFrameTx(tx,{E:caller.roles.E,O:caller.roles.O,R:scratch.id,S:caller.roles.S},caller.parent,"text-body");
+  try{
+    executeRetiringFrame(tx,child,()=>executeSlot(tx,child,O));
+    if(!sameEndpoint(readRelation(tx,R).target,prior))reject("S6B_TAG_OVERLAP");
+    const result=s6bPayload(tx,scratch);
+    if(typeof result.value==="string")out.push(result.value);else s6bDump(result.value,result.tags,out.push);
+    out.push("</"+d["<>"]+">");
+    guardedRebind(tx,R,appendJSON(tx,out.finish(),"s6b-text-value"),"s6b-text-copy");
+    record(tx,{op:"text-projection",name,frame:frameId,R:R.id,scratch:scratch.id,status:"OK"});
+  }finally{if(tx.capability)tx.capability.ownedP.delete(scratch.id);}
+}
 function primitiveS6b(tx,frameId,name){
   if(tx.isProbe||tx.multiHDepth)reject("S6B_H_UNPROVEN_EFFECT");
   if(tx.capability)reject("ITERATOR_UNPROVEN_EFFECT");
@@ -1735,6 +1797,7 @@ function dispatchPrimitive(tx, frameId, name) {
   record(tx, { op: "primitive-dispatch", frame: frameId, name });
   if (tx.clockProfile && name === S6_CLOCK) return primitiveS6Clock(tx,frameId);
   if(tx.s6bProfile&&S6B_PRIMITIVES.has(name))return primitiveS6b(tx,frameId,name);
+  if(tx.s6bProfile===S6B_TEXT_PROFILE&&S6B_TEXT_PRIMITIVES.has(name))return primitiveS6bText(tx,frameId,name);
   if (name === "=") return primitiveCopy(tx, frameId);
   if (name === "add_entity") {
     if (tx.capability) reject("ITERATOR_UNPROVEN_EFFECT");
@@ -2221,7 +2284,8 @@ function executeSlot(tx, frameId, slot) {
     if (admitted.has(name) || (isPC3(tx.profile) && name === "get") ||
         (isS2Family(tx.profile) && S2_CONDITIONALS.has(name)) ||
         (isS3Family(tx.profile) && S3_PRIMITIVES.has(name)) ||
-        (tx.clockProfile && name === S6_CLOCK) || (tx.s6bProfile&&S6B_PRIMITIVES.has(name))) return dispatchPrimitive(tx, frameId, name);
+        (tx.clockProfile && name === S6_CLOCK) || (tx.s6bProfile&&S6B_PRIMITIVES.has(name)) ||
+        (tx.s6bProfile===S6B_TEXT_PROFILE&&S6B_TEXT_PRIMITIVES.has(name))) return dispatchPrimitive(tx, frameId, name);
     if (!isA2Family(tx.profile)) reject("UNKNOWN_CONTROLLER");
     const resolved = resolveWithLoad(tx, frameId, name);
     record(tx, { op: "exec-address", frame: frameId, address: name, slot: resolved.slot.id });
@@ -2379,7 +2443,7 @@ export function executePC3S4DeadlineCore(session,{growthGrant,materialization=40
     return {session,result:null,resultSlot:null,hostFrame:null,diagnostic:"INVALID_RESOURCE_PROFILE",attemptedTrace:[],committedTrace:[]};
   if((clockProfile!==undefined&&clockProfile!==S6_CLOCK)||(clockRead!==undefined&&clockProfile!==S6_CLOCK))
     return {session,result:null,resultSlot:null,hostFrame:null,diagnostic:"INVALID_CLOCK_PROFILE",attemptedTrace:[],committedTrace:[]};
-  if(s6bProfile!==undefined&&s6bProfile!==S6B_PROFILE)
+  if(s6bProfile!==undefined&&s6bProfile!==S6B_PROFILE&&s6bProfile!==S6B_TEXT_PROFILE)
     return {session,result:null,resultSlot:null,hostFrame:null,diagnostic:"INVALID_S6B_PROFILE",attemptedTrace:[],committedTrace:[]};
   const read=clockRead===undefined?()=>Math.floor(globalThis.performance.now()*1000):clockRead;
   return executeA2Family(session,"EXEC",EXEC_PROFILE_PC3_S4,growthGrant,"indexed",undefined,{fuel:null,materialization,timed:true,countOperations,clockProfile,clockRead:read,s6bProfile});
