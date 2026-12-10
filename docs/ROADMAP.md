@@ -1,6 +1,6 @@
 # План проекта и контроль непрерывности
 
-## Контрольная точка — 10.12.2026 · A0 R1
+## Контрольная точка — 10.12.2026 · A0 R2
 
 Exact main `d3332d79217fccb77ccddf72379dc985e9e9b840`, TREE `5f3c6584ccfcbeb13f88a449dde7229d55463c0f`, published01.49; [contract](https://github.com/netkeep80/html_rvm/actions/runs/48565011502) / [Pages](https://github.com/netkeep80/html_rvm/actions/runs/48565011392) SUCCESS Node793/793 Unified69/69.
 
@@ -11,7 +11,7 @@ Exact main `d3332d79217fccb77ccddf72379dc985e9e9b840`, TREE `5f3c6584ccfcbeb13f8
 | PC3/PC4 | COMPLETED SCOPED; #61/7389782857, #78/7394382745; actual pinned old/new evidence, не legacy commitment |
 | V4/V5 | [CLOSED](https://github.com/netkeep80/html_rvm/issues/84#issuecomment-7588333715); no universal carrier choice |
 | PJ-E | [CLOSED](https://github.com/netkeep80/html_rvm/issues/88#issuecomment-7588912914); negative replacement result, retain ANet |
-| A0 | [#23](https://github.com/netkeep80/html_rvm/issues/23), [scope accepted](https://github.com/netkeep80/html_rvm/issues/23#issuecomment-7589076203); [architecture candidate](ARCHITECTURE-A0.md) and [traceability](A0-TRACEABILITY.md), exact independent audit and separate author acceptance pending |
+| A0 | [#23](https://github.com/netkeep80/html_rvm/issues/23), [scope accepted](https://github.com/netkeep80/html_rvm/issues/23#issuecomment-7589076203); [architecture candidate](ARCHITECTURE-A0.md) and [traceability](A0-TRACEABILITY.md), R1 HOLD P2×2/P3×1; R2 limited correction, exact independent delta audit and separate author acceptance pending |
 | I1–I5 / S1B+ / S2–S4 | PLANNED; production only after A0 acceptance, no automatic authority migration |
 
 NEXT: finish A0 exact architecture PR audit and author decision; if accepted, I1 minimal deterministic kernel + C2 admission and single dispatcher, I2 integrated working state/reader isolation, I3 scoped conformance, I4 explicit persistence + trusted Memory writer, I5 single browser production UI/standalone package, then S3 external DBMS adapter and S4 cash/warehouse. These are stage gates, not parallel projects. Details and blockers in A0. Preserve D1 OPEN, G05-E/D2a B/C/D, general D2–D4/PC1/PC2 and PJ residuals; scoped DEFER proposals require author decision, no general proof or automatic closure. No new carrier, grammar framework, legacy implementation, RAG platform or mandatory coupling.
