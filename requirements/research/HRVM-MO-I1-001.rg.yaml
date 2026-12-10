@@ -1,0 +1,17 @@
+format: repo-guard/requirement-v1
+id: HRVM-MO-I1-001
+normative: "### HRVM-MO-I1-001 — Кандидат реализации I1 MUST переиспользовать принятое ядро N/P и единый C2 dispatcher, обеспечивать классификацию актуальных EXEC-конструкций по A0 R2, включая отказ ролевых форм без контроллера на любой глубине, сохранение DATA, леса контекстов и числовых наблюдений, и проходить все принятые регрессии PC4. Никаких новых параллельных исполнителей."
+lifecycle: { accepted: false, current: false, published: false }
+relations:
+  - predicates: [ derives_from ]
+    target: { kind: requirement, id: HRVM-MO-A0-001 }
+  - predicates: [ derives_from ]
+    target: { kind: requirement, id: HRVM-PRODUCT-000 }
+  - predicates: [ derives_from ]
+    target: { kind: requirement, id: HRVM-REF-KINDS-001 }
+  - predicates: [ derives_from ]
+    target: { kind: requirement, id: HRVM-MO-PC4-B1-001 }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc2/a1-contextual-json.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "tests/pc4-b1.test.mjs" }

@@ -2340,7 +2340,8 @@ function executeSlot(tx, frameId, slot) {
   const { members } = objectMembers(tx, slot);
   const c2 = tx.pc4Profile === PC4_ROLE_PROFILE;
   if (members.has(ROLE_KEY.R) || (c2 && members.has(PC4_REF_KEY.R))) return executeEntity(tx, frameId, slot);
-  if (isA2Family(tx.profile) && slot.id === PC2_A1_ROOT_SOURCE_SLOT &&
+  // C2 reserves exact role keys in EXEC at every depth, not in DATA.
+  if (isA2Family(tx.profile) && (c2 || slot.id === PC2_A1_ROOT_SOURCE_SLOT) &&
       (members.has(ROLE_KEY.O) || members.has(ROLE_KEY.S) ||
        ((c2 || tx.pc4Profile === PC4_O_PROFILE) && members.has(PC4_O_REF)) ||
        (c2 && members.has(PC4_REF_KEY.S)))) {
