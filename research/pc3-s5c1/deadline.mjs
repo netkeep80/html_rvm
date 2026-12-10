@@ -39,7 +39,7 @@ export function runDeadlineWorker(url,request,maxTimeMs,{argv=[]}={}){
 function refused(session,diagnostic){
   return {session,result:null,resultSlot:null,hostFrame:null,diagnostic,attemptedTrace:[],committedTrace:[]};
 }
-// Public deadline entry. The original host session is never transferred or
+// Historical/profile comparison entry. The original host session is never transferred or
 // modified; structured clone makes the worker's input private.
 export async function executePC3S4Timed(session,{maxTimeMs,materialization=4096,countOperations=false,growthGrant,clockProfile,s6bProfile,pc4Profile}={}){
   const receipt=await runDeadlineWorker(new URL("./execution-worker.mjs",import.meta.url),
@@ -48,4 +48,12 @@ export async function executePC3S4Timed(session,{maxTimeMs,materialization=4096,
   const run=receipt.value;
   if(!run||typeof run!=="object"||!Array.isArray(run.committedTrace))return refused(session,"EXECUTION_WORKER_FAILED");
   return run.diagnostic===null?run:{...run,session,committedTrace:[]};
+}
+
+// Fixed I1 entry: one C2 dispatcher, the existing indexed worker and watchdog.
+// No grammar/profile selection is exposed here. Host-granted growth and resource
+// bounds remain explicit; the admitted clock/text/exception rules are reused.
+export function executeC2Timed(session,{maxTimeMs,materialization=4096,countOperations=false,growthGrant}={}){
+  return executePC3S4Timed(session,{maxTimeMs,materialization,countOperations,growthGrant,
+    pc4Profile:"role-forms-v1",clockProfile:"steady_clock/microseconds",s6bProfile:"exceptions-output-text"});
 }

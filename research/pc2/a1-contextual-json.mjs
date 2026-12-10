@@ -10,6 +10,7 @@ import {
   sameEndpoint
 } from "../../src/mo-core.js";
 import { projectPlainJSON } from "../../src/mo-json.js";
+import { parseJSONSource } from "../../src/strict-json.js";
 import {
   beginE1Transaction,
   createDuplet,
@@ -1467,7 +1468,7 @@ function checkNumericTag(value, tag) {
 }
 function rawNumericInput(text) {
   const marker=Symbol("numeric-token");
-  const parsed=JSON.parse(text,(_key,value,context)=>{
+  const {value:parsed}=parseJSONSource(text,{maxNodes:text.length,reviver:(_key,value,context)=>{
     if (typeof value!=="number") return value;
     if (!context?.source) reject("NUMERIC_RAW_CONTEXT_REQUIRED");
     const token=context.source;
@@ -1476,7 +1477,7 @@ function rawNumericInput(text) {
     if (tag!=="float" && tag!=="float:-0" && !Number.isSafeInteger(value)) reject("NUMERIC_RANGE");
     checkNumericTag(value,tag);
     return {[marker]:true,value,tag};
-  });
+  }});
   const tags=new Map();
   function unwrap(v,path=[]) {
     if(v && typeof v==="object" && v[marker]) {

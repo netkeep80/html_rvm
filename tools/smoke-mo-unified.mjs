@@ -109,9 +109,21 @@ try{
  // Both public historical entry points lead to the canonical UI, not a generation selector.
  const publicBase="http://127.0.0.1:"+server.address().port;
  for(const route of ["/","/site/","/site/mo-studio.html"]){
+  const previousOrigin=await evalv("performance.timeOrigin");
   await send("Page.navigate",{url:publicBase+route});
-  for(let i=0;i<100;i++){if(await evalv("location.pathname.endsWith('/unified-studio.html')&&!!document.querySelector('#network [data-identity]')"))break;await sleep(50)}
-  check(await evalv("location.pathname.endsWith('/unified-studio.html')&&!!document.querySelector('#network [data-identity]')"),"canonical redirect "+route);
+  let ready=false;
+  for(let i=0;i<100;i++){
+   try{
+    ready=await evalv("performance.timeOrigin!=="+previousOrigin+"&&location.pathname.endsWith('/unified-studio.html')&&!!document.querySelector('#network [data-identity]')");
+    if(ready)break;
+   }catch(error){
+    // A redirect may destroy the evaluated execution context. Only this
+    // transient navigation response is retried, never an assertion/action.
+    if(error.message!==JSON.stringify({code:-32000,message:"Inspected target navigated or closed"}))throw error;
+   }
+   await sleep(50);
+  }
+  check(ready,"canonical redirect "+route);
  }
  await evalv("window.confirm=()=>true;true");
  await set("example","ent_abc","change");await clickId("zoom-out");

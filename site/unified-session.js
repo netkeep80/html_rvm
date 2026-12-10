@@ -1,5 +1,5 @@
 import { executePC2A2, snapshotPC2A1Session, createPC3S3Session, executePC3S4DeadlineCore } from "../research/pc2/a1-contextual-json.mjs";
-import { cloneStrictJSON } from "../src/strict-json.js";
+import { cloneStrictJSON, parseJSONSource, sourceRanges } from "../src/strict-json.js";
 import { N,P,Role,createMOState,executeMO,executeMOAtomically,sameEndpoint } from "../src/mo-core.js";
 import { subjectivateNaturalJSON, objectivateNaturalJSON, stepNaturalJSON, reflectiveReplaceRole, instantiateNaturalEntity } from "../research/pc1/j1-natural-json.mjs";
 import { serializeE1State,deserializeE1State,createE1State,validateE1State } from "../research/pc1/e1-witness.mjs";
@@ -109,21 +109,7 @@ export function mathematicalExample(name){
  if(t.outcome.status!=="OK")throw Error(t.outcome.diagnostic);
  return {state:createE1State(t.state)};
 }
-// Presentation-only JSON ranges. JSON.parse admits duplicate keys; Studio rejects them
-// explicitly because a duplicate source occurrence cannot map unambiguously to a member.
-export function sourceRanges(text){
- JSON.parse(text);
- let i=0;const out=[];
- const ws=()=>{while(/\s/.test(text[i]??"")&&i<text.length)i++};
- function str(){const start=i++;while(i<text.length){const c=text[i++];if(c==="\\")i++;else if(c==='"')return JSON.parse(text.slice(start,i))}throw Error("Invalid string")}
- function visit(path,start,depth=0){if(depth>128||out.length>=100000)throw Error("Source range limit");ws();const valueStart=i, rec={path,start:start??i,valueStart,end:null};out.push(rec);
-  if(text[i]==="{"){i++;ws();const seen=new Set();if(text[i]!=="}"){while(true){ws();const kstart=i,k=str();if(seen.has(k))throw Error("Duplicate source key: "+k);seen.add(k);ws();i++;visit([...path,k],kstart,depth+1);ws();if(text[i]!==",")break;i++}}i++}
-  else if(text[i]==="["){i++;ws();let n=0;if(text[i]!=="]"){while(true){visit([...path,n++],undefined,depth+1);ws();if(text[i]!==",")break;i++}}i++}
-  else if(text[i]==='"')str();else while(i<text.length&&!/[\s,\]}]/.test(text[i]))i++;
-  rec.end=i;
- }
- visit([]);return out;
-}
+export { sourceRanges };
 export function sourceIdentityAt(program,text,offset){
  const ranges=sourceRanges(text).filter(x=>x.start<=offset&&offset<x.end).sort((a,b)=>b.path.length-a.path.length);
  if(!ranges.length)return null;
@@ -170,15 +156,14 @@ export function createImportCoordinator(){
   catch(e){if(token!==generation)return "STALE";onError(e);return "REJECT"}
  }};
 }
-function parseSource(text){if(typeof text!=="string")throw Error("No Natural JSON source");const value=cloneStrictJSON(JSON.parse(text));sourceRanges(text);return subjectivateNaturalJSON(value)}
+function parseSource(text){if(typeof text!=="string")throw Error("No Natural JSON source");const value=cloneStrictJSON(parseJSONSource(text).value);return subjectivateNaturalJSON(value)}
 // Reader only: materialize an independent value; never acquire a writer.
 export async function readDocumentDraft(reader,snapshot,documentId){
  const working=await createWorkingSession(reader,snapshot,[documentId]);
  return JSON.stringify(working.exportDocument(documentId),null,2);
 }
 export async function readLocalJSON(text){
- sourceRanges(text);
- const reader=new MemoryDocumentProvider({source:cloneStrictJSON(JSON.parse(text))});
+ const reader=new MemoryDocumentProvider({source:cloneStrictJSON(parseJSONSource(text).value)});
  return readDocumentDraft(reader,await reader.openSnapshot(),"source");
 }
 // Pure display projection: relation identities are never merged or recursively expanded.

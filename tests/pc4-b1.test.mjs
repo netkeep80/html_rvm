@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {projectPlainJSON} from "../src/mo-json.js";
 import {createPC3S3Session,executePC3S4DeadlineCore,snapshotPC2A1Session,PC2_A1_ROOT_SOURCE_SLOT} from "../research/pc2/a1-contextual-json.mjs";
-import {executePC3S4Timed} from "../research/pc3-s5c1/deadline.mjs";
+import {executePC3S4Timed,executeC2Timed} from "../research/pc3-s5c1/deadline.mjs";
 const fixtures=JSON.parse(readFileSync(new URL("../research/pc4-b1/fixtures.json",import.meta.url),"utf8"));
 const prior=JSON.parse(readFileSync(new URL("../research/pc4-a/fixtures.json",import.meta.url),"utf8"));
 const opts={pc4Profile:"role-forms-v1"};
@@ -163,4 +163,35 @@ test("I1-A07 actual deadline worker preserves host session on nested C2 rejectio
   assert.strictEqual(r.session,input);
   assert.equal(snapshotPC2A1Session(input),before);
   assert.deepEqual(r.committedTrace,[]);
+});
+
+test("I1-B01 raw source and raw registry reject duplicate decoded keys before execution",()=>{
+  for(const raw of ['{"$rel":1,"$rel":2}','{"$rel":1,"\\u0024rel":2}','{"$obj":{"a":1,"a":2},"$rel":"="}']){
+    assert.throws(()=>createPC3S3Session(raw,{rawSource:true}),/Duplicate source key/);
+    assert.throws(()=>createPC3S3Session(null,{rawRegistry:{x:raw}}),/Duplicate source key/);
+  }
+  const r=run('{"$obj":[{"a":1},{"a":2}],"$rel":"="}',opts,{rawSource:true});
+  assert.equal(r.diagnostic,null);
+  assert.deepEqual(r.result,[{a:1},{a:2}]);
+});
+test("I1-B02 fixed deadline entry keeps C2 DATA and numeric M",async()=>{
+  const input=createPC3S3Session('{"$obj":{"$ref":"unloaded/path","x":7.0},"$rel":"="}',{rawSource:true});
+  const before=snapshotPC2A1Session(input);
+  const r=await executeC2Timed(input,{maxTimeMs:10000});
+  assert.equal(r.diagnostic,null);
+  assert.deepEqual(r.result,{$ref:"unloaded/path",x:7});
+  const [,p]=member(r.session,r.session.state.mo.relations.get(r.resultSlot.id).target,"x");
+  assert.equal(r.session.numericTags.get(p.target.id),"float");
+  assert.equal(snapshotPC2A1Session(input),before);
+});
+test("I1-B03 fixed entry rejects nested role-only without fallback; invalid deadline is atomic",async()=>{
+  const input=createPC3S3Session({$rel:[{$obj:7}]});
+  const before=snapshotPC2A1Session(input);
+  for(const [options,diagnostic] of [[{maxTimeMs:10000,pc4Profile:"obj-role-v1"},"NO_CONTROLLER"],[{maxTimeMs:0},"INVALID_EXECUTION_DEADLINE"]]){
+    const r=await executeC2Timed(input,options);
+    assert.equal(r.diagnostic,diagnostic);
+    assert.strictEqual(r.session,input);
+    assert.deepEqual(r.committedTrace,[]);
+    assert.equal(snapshotPC2A1Session(input),before);
+  }
 });

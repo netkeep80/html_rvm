@@ -88,3 +88,22 @@ export function requireDocumentId(id) {
   }
   return id;
 }
+
+// The existing source occurrence scan also guards raw-code admission. Parse
+// once, retain the original text to detect duplicate decoded keys before return.
+// A trusted numeric reviver can preserve number-token metadata, not change keys.
+export function parseJSONSource(text,{ranges=false,maxNodes=100000,reviver}={}){
+ if(typeof text!=="string")throw Error("No Natural JSON source");
+ const value=JSON.parse(text,reviver);
+ let i=0,visited=0;const out=[];
+ const ws=()=>{while(/\s/.test(text[i]??"")&&i<text.length)i++};
+ function str(){const start=i++;while(i<text.length){const c=text[i++];if(c==="\\")i++;else if(c==='"')return JSON.parse(text.slice(start,i))}throw Error("Invalid string")}
+ function visit(path,start,depth=0){if(depth>128||++visited>maxNodes)throw Error("Source range limit");ws();const valueStart=i,rec=ranges?{path,start:start??i,valueStart,end:null}:null;if(rec)out.push(rec);
+  if(text[i]==="{"){i++;ws();const seen=new Set();if(text[i]!=="}"){while(true){ws();const kstart=i,k=str();if(seen.has(k))throw Error("Duplicate source key: "+k);seen.add(k);ws();i++;visit(ranges?[...path,k]:null,kstart,depth+1);ws();if(text[i]!==",")break;i++}}i++}
+  else if(text[i]==="["){i++;ws();let n=0;if(text[i]!=="]"){while(true){visit(ranges?[...path,n++]:null,undefined,depth+1);ws();if(text[i]!==",")break;i++}}i++}
+  else if(text[i]==='"')str();else while(i<text.length&&!/[\s,\]}]/.test(text[i]))i++;
+  if(rec)rec.end=i;
+ }
+ visit(ranges?[]:null);return {value,ranges:out};
+}
+export function sourceRanges(text){return parseJSONSource(text,{ranges:true}).ranges}
