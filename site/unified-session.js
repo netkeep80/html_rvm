@@ -1,9 +1,8 @@
 import { snapshotPC2A1Session, createPC3S3Session, reconcilePC3NumericState } from "../research/pc2/a1-contextual-json.mjs";
 import { executeC2Timed } from "../research/pc3-s5c1/deadline.mjs";
 import { cloneStrictJSON, parseJSONSource, sourceRanges } from "../src/strict-json.js";
-import { N,P,Role,createMOState,executeMO,executeMOAtomically,sameEndpoint } from "../src/mo-core.js";
-import { objectivateNaturalJSON } from "../research/pc1/j1-natural-json.mjs";
-import { serializeE1State,deserializeE1State,createE1State,validateE1State } from "../research/pc1/e1-witness.mjs";
+import { N,P,Role,createMOState,executeMOAtomically,sameEndpoint } from "../src/mo-core.js";
+import { objectivateNaturalJSON,serializeE1State,deserializeE1State,createE1State,validateE1State,NATURAL_JSON_ROOT_SLOT } from "../research/pc1/e1-witness.mjs";
 import {locateVPath,projectionOccurrences} from "./mo-projection-sync.js";
 import {createWorkingSession} from "../src/working-session.js";
 
@@ -40,7 +39,7 @@ export function exampleExecution(name){return {registry:name==="C2 PrepareFullRe
 // A manual edit preserves host namespace bindings. Their descendants remain editable.
 function validateSessionPublication(session,previous=null){
  const {state,sourceRoot,registry,namespace}=session;
- const mo=state.mo,anchor=mo.relations.get("j1:source-root");
+ const mo=state.mo,anchor=mo.relations.get(NATURAL_JSON_ROOT_SLOT);
  if(!mo.roots[0]||!anchor?.bound||!sameEndpoint(anchor.target,mo.roots[0])||!sameEndpoint(sourceRoot,mo.roots[0]))throw Error("SOURCE_ROOT_INCOHERENT");
  for(const [name,id] of namespace){
   const slot=mo.relations.get(id);
@@ -130,7 +129,7 @@ const displayKey=e=>e.sort+":"+e.id;
 export function networkPresentation(program,{applied=null,roles={},sourceController=null,resultEndpoint=null,selected=null,all=false}={}){
  const mo=program.state.mo,records=[...Array.from(mo.nodes,([id,r])=>({sort:"N",id,r})),...Array.from(mo.relations,([id,r])=>({sort:"P",id,r}))];
  const index=new Map(records.map(e=>[displayKey(e),e]));
- const root=mo.roots[0],treeLayout=root?.sort==="N"&&mo.relations.has("j1:source-root");
+ const root=mo.roots[0],treeLayout=root?.sort==="N"&&mo.relations.has(NATURAL_JSON_ROOT_SLOT);
  const keep=new Set(),expanded=new Set();
  const structural=new Map();
  for(const e of records)if(e.sort==="P"&&["key","index"].includes(e.r.label.kind)&&e.r.owner.sort==="N"){
@@ -149,7 +148,7 @@ export function networkPresentation(program,{applied=null,roles={},sourceControl
  }
  if(all||!treeLayout||program===applied){for(const e of records)keep.add(displayKey(e))}
  else{
-  add(root,true);add(P("j1:source-root"));
+  add(root,true);add(P(NATURAL_JSON_ROOT_SLOT));
   if(applied){for(const [id] of applied.state.mo.nodes)add(N(id));for(const [id] of applied.state.mo.relations)add(P(id))}
   for(const id of Object.values(roles))add(P(id),true);
   if(sourceController)add(P(sourceController));
@@ -206,7 +205,7 @@ export function createUnifiedSession(text=examples.where,{model=null,registry={}
  }
  function semanticActions(actions){
   guard();if(!Array.isArray(actions)||!actions.length)throw Error("Nonempty action array required");
-  if(actions.some(a=>a.id==="j1:source-root"||a.op==="setRoots"))throw Error("Source root anchor and root set are reserved");
+  if(actions.some(a=>a.id===NATURAL_JSON_ROOT_SLOT||a.op==="setRoots"))throw Error("Source root anchor and root set are reserved");
   const t=executeMOAtomically(applied.state.mo,actions);
   if(t.outcome.status!=="OK"){rejectAttempt("edit",t.outcome.diagnostic);return t}
   const state={...applied.state,mo:t.state};
@@ -214,7 +213,7 @@ export function createUnifiedSession(text=examples.where,{model=null,registry={}
   const edit={kind:"edit",actions,outcome:t.outcome,trace:t.trace};edits.push(edit);history.push(edit);return t;
  }
  async function run({maxTimeMs=10000}={}){
-  guard();if(!applied.numericTags||!applied.state.mo.relations.has("j1:source-root"))throw Error("Natural JSON execution unavailable for this model");
+  guard();if(!applied.numericTags||!applied.state.mo.relations.has(NATURAL_JSON_ROOT_SLOT))throw Error("Natural JSON execution unavailable for this model");
   reset();
   const input=applied,sourceText=appliedText,token={cancelled:false};
   attempt=token;
@@ -238,7 +237,7 @@ export function createUnifiedSession(text=examples.where,{model=null,registry={}
   get applied(){return applied},get branch(){return branch},get running(){return attempt!==null},
   get diagnostic(){return diagnostic},get projectionDiagnostic(){return projectionDiagnostic},
   get edits(){return edits.slice()},get runs(){return runs.slice()},get history(){return history.slice()},get lastReject(){return lastReject},
-  get executable(){return !!applied.numericTags&&applied.state.mo.relations.has("j1:source-root")},
+  get executable(){return !!applied.numericTags&&applied.state.mo.relations.has(NATURAL_JSON_ROOT_SLOT)},
   get sessionSnapshot(){return applied.numericTags?snapshotPC2A1Session(applied):null},
   get visible(){return branch?.program??applied},
   run,adopt,data,reset,
@@ -268,7 +267,7 @@ export function createUnifiedSession(text=examples.where,{model=null,registry={}
   exportSource(){if(appliedText===null)throw Error("Natural JSON projection unavailable");return appliedText},
   // E1 is a model-only exchange, not a full W snapshot. A newly imported
   // model starts a new session and infers default M from canonical payloads.
-  importExact(text){guard();try{const state=deserializeE1State(text),next=state.mo.relations.has("j1:source-root")?createPC3S3Session(null,{registry:initialRegistry,modelState:state}):{state};publish(next,true);layout.clear();edits=[];runs=[];history=[];return true}catch(e){diagnostic=e.message;return false}},
+  importExact(text){guard();try{const state=deserializeE1State(text),next=state.mo.relations.has(NATURAL_JSON_ROOT_SLOT)?createPC3S3Session(null,{registry:initialRegistry,modelState:state}):{state};publish(next,true);layout.clear();edits=[];runs=[];history=[];return true}catch(e){diagnostic=e.message;return false}},
   lossless(){return serializeE1State(applied.state)}
  };
 }

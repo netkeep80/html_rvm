@@ -197,7 +197,7 @@ try{
  await set("example","C2 filter / patch / filter","change");
  check(await evalv("!document.getElementById('execution-profile')&&!document.getElementById('step')"),"C2 single route and no fake Step");
  const pc2Before=await exact();await clickRun();
- check(await evalv("document.getElementById('mode').textContent==='C2 EXEC'&&JSON.parse(document.getElementById('result').textContent)[0]===null&&document.querySelectorAll('[data-trace-event]').length>0"),"real PC2 filter patch filter");
+ check(await evalv("document.getElementById('mode').textContent==='C2 EXEC'&&JSON.parse(document.getElementById('result').textContent)[0]===null&&document.querySelectorAll('[data-trace-event]').length>0"),"real C2 filter patch filter");
  check((await exact())===pc2Before,"C2 branch does not mutate applied state");
  await clickPoint(await pos('[data-trace-event="0"]'));
  check(await evalv("JSON.parse(document.getElementById('transition-detail').textContent).state==='FINAL'"),"C2 trace is final-state inspection");

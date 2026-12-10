@@ -27,7 +27,7 @@ export function buildPages(output = resolve(root, "dist"), metadata = {}) {
   // Historical screens are packaged only for the retained regression harness,
   // never by the production CLI. Public old routes are redirect stubs.
   const legacy = metadata.legacyRegression === true;
-  const testOnly = new Set(["site/index.html","site/styles.css","site/app.js","site/operations.js","site/mo-studio.html","site/mo-studio.css","site/mo-studio.js","site/mo-studio-ui.js","site/mo-visual-graph.js","site/mo-transition-observer.js"]);
+  const testOnly = new Set(["research/pc1/j1-natural-json.mjs","site/index.html","site/styles.css","site/app.js","site/operations.js","site/mo-studio.html","site/mo-studio.css","site/mo-studio.js","site/mo-studio-ui.js","site/mo-visual-graph.js","site/mo-transition-observer.js"]);
   const staticFiles = legacy ? regressionFiles : regressionFiles.filter(file => !testOnly.has(file));
   for (const file of staticFiles) {
     const target = join(destination, file);

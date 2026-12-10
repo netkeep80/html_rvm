@@ -18,11 +18,12 @@ import {
   deserializeE1State,
   frameRoleSlot,
   serializeE1State,
-  validateE1State
+  validateE1State,
+  NATURAL_JSON_ROOT_SLOT,
+  subjectivateNaturalJSON
 } from "../pc1/e1-witness.mjs";
-import { subjectivateNaturalJSON } from "../pc1/j1-natural-json.mjs";
 
-export const PC2_A1_ROOT_SOURCE_SLOT = "j1:source-root";
+export const PC2_A1_ROOT_SOURCE_SLOT = NATURAL_JSON_ROOT_SLOT;
 const ROLE_KEY = Object.freeze({ O: "$obj", R: "$rel", S: "$sub" });
 const PC4_O_REF = "$objref";
 const PC4_O_PROFILE = "obj-role-v1";
@@ -1673,6 +1674,7 @@ export function createPC3S3Session(source,{registry={},rawSource=false,rawRegist
   const entries=registry instanceof Map?[...registry]:Object.entries(registry);
   const typed=new Map(entries.map(([k,v])=>[k,parsedNumericInput(v)]));
   for(const [k,v] of Object.entries(rawRegistry))typed.set(k,rawNumericInput(v));
+  if(modelState!==undefined)validateE1State(modelState);
   const state=modelState??subjectivateNaturalJSON(input.value).state;
   const session=sessionFromState(state,new Map([...typed].map(([k,v])=>[k,v.value])));
   session.numericTags=new Map();
@@ -2371,7 +2373,6 @@ export function createPC2A1Session(source, { registry = {} } = {}) {
 }
 
 function sessionFromState(state,registry) {
-  validateE1State(state);
   const registryMap = registry instanceof Map
     ? new Map([...registry.entries()].map(([key, value]) => [key, cloneJSON(value)]))
     : new Map(sortedObjectEntries(registry).map(([key, value]) => [key, cloneJSON(value)]));

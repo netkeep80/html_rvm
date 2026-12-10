@@ -35,3 +35,5 @@ relations:
     target: { kind: artifact, path: "tests/playground-pages.test.mjs" }
   - predicates: [ verified_by ]
     target: { kind: artifact, path: "tests/pc4-c.test.mjs" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "research/pc1/e1-witness.mjs" }
