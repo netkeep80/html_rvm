@@ -1,5 +1,7 @@
 # Архитектура HTML RVM — принятый S0 baseline / BOOT-001
 
+> Исторический принятый S0 contract baseline. [A0 — консолидированный архитектурный кандидат](ARCHITECTURE-A0.md) согласует последующие scoped результаты, но не заменяет normative authority или эту принятую границу автоматически.
+
 Статус: **AUTHOR_ACCEPTED 2026-11-23** (только архитектура; runtime не реализован). Нормативная authority: requirements/*.rg.yaml. [Решение и bootstrap-gap](BOOTSTRAP-ACCEPTANCE.md).
 
 ## 1. Два независимых продукта и необязательный адаптер
