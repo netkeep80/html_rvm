@@ -13,12 +13,12 @@
 | PC4 | COMPLETED SCOPED, [независимый gate и postmerge](https://github.com/netkeep80/html_rvm/issues/78#issuecomment-7394382745); 17 518→15 758 байт model+entry, 20 307→18 547 байт full15+support |
 | V4-A | AUTHOR_ACCEPTED, PR #85 merged; [receipt](https://github.com/netkeep80/html_rvm/pull/85#issuecomment-7395175415), postmerge 47224655726 / 47224655981 SUCCESS |
 | V5-A | AUTHOR_ACCEPTED, PR #86 merged; [technical gate](https://github.com/netkeep80/html_rvm/pull/86#issuecomment-7587854954). Native36/36, 130 transitions, raw recomputation1689/1689, Node786/786, guard341/341, Unified69/69. Experimental opt-in only; heap savings aggregate23.6122%, hybrid23.6142% at n=10000 |
-| V5 overall | OPEN until postmerge and scoped closure decision; no mandatory additional optimization without measured bottleneck |
+| V5 overall | V5-A postmerge PASS; bounded V4/V5 closure proposed, author decision pending; no mandatory additional optimization without measured bottleneck |
 | PJ-E / S1B+ / S2–S4 | Unfinished; separate approved scopes, no production carrier selected |
 
-Exact V5-A merge `bb8a8d6245bc4679685f061e9318556b8a6bc196`, TREE `84d5af1712cd66d49b05f8d9c36c930f4da473b2`; [postmerge contract](https://github.com/netkeep80/html_rvm/actions/runs/48558558484), [Pages](https://github.com/netkeep80/html_rvm/actions/runs/48558558443). The workflow results themselves are authoritative for the postmerge status.
+Exact V5-A merge `bb8a8d6245bc4679685f061e9318556b8a6bc196`, TREE `84d5af1712cd66d49b05f8d9c36c930f4da473b2`; [postmerge contract](https://github.com/netkeep80/html_rvm/actions/runs/48558558484), [Pages](https://github.com/netkeep80/html_rvm/actions/runs/48558558443). Оба workflow SUCCESS; Node786/786, Unified69/69; [итоговое свидетельство](https://github.com/netkeep80/html_rvm/issues/84#issuecomment-7587978039).
 
-NEXT: verify V5-A postmerge, then read-only assess whether additional optimization has a concrete reproducible bottleneck and semantic benefit. If not, submit V4/V5 scoped closure instead of extending experiments indefinitely. No production runtime change, carrier selection or new exhaustive matrix. Preserve D01–D07, PC1/PC2/D2–D4/A0 residual obligations; after V4/V5 follow #18 and separately approve any PJ-E or HTML DBMS implementation. Do not equate merge or measured benefit with universal equivalence or production readiness.
+NEXT: postmerge verified. Read-only preflight found no separately measured marginal benefit justifying another optimization. [Scoped closure candidate](https://github.com/netkeep80/html_rvm/issues/84#issuecomment-7587978039) awaits author decision instead of extending experiments indefinitely. No production runtime change, carrier selection or new exhaustive matrix. Preserve D01–D07, PC1/PC2/D2–D4/A0 residual obligations; after V4/V5 follow #18 and separately approve any PJ-E or HTML DBMS implementation. Do not equate merge or measured benefit with universal equivalence or production readiness.
 
 Исторические записи и прежние контрольные точки ниже сохранены; их NEXT/status относятся к датам этих записей.
 
