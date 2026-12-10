@@ -2,7 +2,29 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {compareScope,checkFilesystem} from "../research/pc4-c/direct.mjs";
-import {comparePC4Examples,createUnifiedSession} from "../site/unified-session.js";
+import {createUnifiedSession} from "../site/unified-session.js";
+import {createPC3S3Session,snapshotPC2A1Session,executePC3S4DeadlineCore} from "../research/pc2/a1-contextual-json.mjs";
+// Fixed research examples: no source/editor/session adoption, no hidden lowering.
+function comparePC4Examples(){
+ const wrap=a=>({$ref:a}),literal={A:7,$obj:wrap("$ent/A"),$rel:"="};
+ const examples=[
+  ["B39","all roles",{A:7,k:"=",$obj:wrap("$ent/A"),$rel:wrap("$ent/k"),$sub:wrap("$rel/out")},{A:7,k:"=",$objref:"$ent/A",$relref:"$ent/k",$subref:"$rel/out"}],
+  ["B01","caller",{body:11,$rel:[{body:22,$rel:wrap("$ent/body")}]},{body:11,$rel:[{body:22,$relref:"$ent/body"}]}],
+  ["B02","child",{body:11,$rel:[{body:22,$rel:"$ent/body"}]},{body:11,$rel:[{body:22,$rel:"$ent/body"}]}],
+  ["B40","literal descriptor",literal,literal],
+  ["B20","conflict",{$obj:null,$objref:null,$rel:null,$relref:null,$sub:null,$subref:null},{$obj:null,$objref:null,$rel:null,$relref:null,$sub:null,$subref:null}]
+ ];
+ function run(source,c2){
+  const input=createPC3S3Session(source),before=snapshotPC2A1Session(input);
+  const out=executePC3S4DeadlineCore(input,c2?{pc4Profile:"role-forms-v1"}:{});
+  if(snapshotPC2A1Session(input)!==before||out.diagnostic&&(out.session!==input||out.committedTrace.length))throw Error("PC4_EXAMPLE_ATOMICITY");
+  return {profile:c2?"C2 role-forms-v1":"C0 PC3 default (current core)",source,
+   sourceBytes:new TextEncoder().encode(JSON.stringify(source)).length,result:out.result,diagnostic:out.diagnostic,
+   committedEvents:out.committedTrace.length,attemptedEvents:out.attemptedTrace.length};
+ }
+ return examples.map(([id,meaning,a,b])=>({id,meaning,C0:run(a,false),C2:run(b,true)}));
+}
+
 const stage="#/SaveFullReport2";
 const sample=()=>({stage,R:{value:7},produced:{x:[1]},tags:[['["R","value"]',"signed"],['["produced","x",0]',"unsigned"]]});
 test("PC4-C direct exact and order-independent tags",()=>{
@@ -26,7 +48,7 @@ test("PC4-C only separately valid duration is excluded",()=>{
 test("PC4-C rejects filesystem effects",()=>{
  checkFilesystem({},{});assert.throws(()=>checkFilesystem({},{"private":1}),/C2_FILESYSTEM_DELTA/);
 });
-test("PC4-C Studio actual fixed examples and unchanged editor",()=>{
+test("PC4-C historical actual fixed comparison oracle and unchanged C2 editor",()=>{
  const before=createUnifiedSession('{"a":1}'),exact=before.lossless(),rows=comparePC4Examples();
  const fixtures=JSON.parse(readFileSync(new URL("../research/pc4-b1/fixtures.json",import.meta.url),"utf8"));
  assert.equal(rows.length,5);

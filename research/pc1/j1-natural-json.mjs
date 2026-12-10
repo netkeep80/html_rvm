@@ -7,11 +7,7 @@ import {
   executeMOAtomically,
   sameEndpoint
 } from "../../src/mo-core.js";
-import {
-  SequentialMOAllocator,
-  embedPlainJSON,
-  projectPlainJSON
-} from "../../src/mo-json.js";
+import { projectPlainJSON } from "../../src/mo-json.js";
 import {
   Q,
   createDuplet,
@@ -20,12 +16,15 @@ import {
   frameRoleSlot,
   frameRoleValue,
   serializeE1State,
-  validateE1State
+  validateE1State,
+  NATURAL_JSON_ROOT_SLOT as ROOT_SOURCE_SLOT,
+  subjectivateNaturalJSON,
+  objectivateNaturalJSON
 } from "./e1-witness.mjs";
+export { subjectivateNaturalJSON, objectivateNaturalJSON };
 
 const ROLE_KEYS = Object.freeze({ O: "$obj", R: "$rel", S: "$sub" });
 const ROLE_BITS = Object.freeze({ O: 4, R: 2, S: 1 });
-const ROOT_SOURCE_SLOT = "j1:source-root";
 const PRIMITIVE_OUTPUT_ROLE = Object.freeze({
   "rmvm/version": "R",
   "json/meta": "R",
@@ -579,33 +578,6 @@ function* executeBody(program, environment, events) {
   }
 
   return { program, endpoint: root, mode: "DATA" };
-}
-
-export function subjectivateNaturalJSON(source) {
-  const embedded = embedPlainJSON(source, {
-    allocator: new SequentialMOAllocator({
-      nodePrefix: "j1srcN:",
-      relationPrefix: "j1srcP:"
-    })
-  });
-  let state = createE1State(embedded.state);
-  const rootSlot = createDuplet(state, {
-    id: ROOT_SOURCE_SLOT,
-    begin: embedded.root,
-    end: embedded.root
-  });
-  if (rootSlot.outcome.status !== "OK") reject(rootSlot.outcome.diagnostic ?? "SOURCE_ROOT_SLOT");
-  state = rootSlot.state;
-  return {
-    state,
-    sourceRoot: embedded.root,
-    subjectivationTrace: embedded.trace
-  };
-}
-
-export function objectivateNaturalJSON(program) {
-  validateE1State(program.state);
-  return projectPlainJSON(program.state.mo, program.state.mo.roots[0]);
 }
 
 export function inspectNaturalEntity(program, path = []) {

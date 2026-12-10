@@ -28,26 +28,27 @@ try{
  const mouse=(type,p,buttons)=>send("Input.dispatchMouseEvent",{type,x:p.x,y:p.y,button:type==="mouseMoved"?"none":"left",buttons,clickCount:type==="mouseMoved"?0:1});
  async function clickPoint(p){await mouse("mouseMoved",p,0);await mouse("mousePressed",p,1);await mouse("mouseReleased",p,0);await frame();}
  const clickId=async id=>clickPoint(await pos("#"+id));
+ const clickRun=async()=>{await clickId("run");for(let i=0;i<500;i++){if(!(await evalv("document.getElementById('status').textContent.includes('RUNNING')")))return;await sleep(25)}throw Error("C2 Run did not settle")};
  const set=(id,value,event="input")=>evalv("(()=>{const e=document.getElementById("+JSON.stringify(id)+");e.value="+JSON.stringify(value)+";e.dispatchEvent(new Event("+JSON.stringify(event)+",{bubbles:true}));return true;})()");
  const shot=async(name,selector)=>{await evalv("document.querySelector("+JSON.stringify(selector)+").scrollIntoView({block:\"start\"})");await frame();const p=await send("Page.captureScreenshot",{format:"png",captureBeyondViewport:false});await writeFile(join(output,name+".png"),Buffer.from(p.data,"base64"));};
 
  check(await evalv("!document.getElementById('run').disabled"),"packaged preview module loaded");
- await clickId("step");
- check(await evalv("document.querySelectorAll('#timeline [data-tentative=true]').length===1"),"one actual tentative predicate");
- await clickId("reset");check(await evalv("!document.querySelector('#timeline [data-tentative=true]')"),"reset discards attempt");
- await clickId("run");check(await evalv("JSON.parse(document.getElementById('result').textContent)[0]==='4'"),"where result");
+ check(await evalv("!document.getElementById('execution-profile')&&!document.getElementById('step')"),"single C2 route, no old Step");
+ await clickId("data");check(await evalv("document.getElementById('mode').textContent==='DATA'"),"explicit DATA view without execution");
+ await clickId("reset");check(await evalv("document.getElementById('mode').textContent==='—'"),"reset clears DATA view");
+ await clickRun();check(await evalv("JSON.parse(document.getElementById('result').textContent)[0]==='4'"),"where result");
  await shot("01-where","header");
  const focusCount=await evalv("document.querySelectorAll('#network [data-identity]').length");
  await set("network-scope","all","change");check(await evalv("document.querySelectorAll('#network [data-identity]').length")>focusCount,"all view exposes additional runtime identities");
  await set("network-scope","focus","change");
  await clickId("reflect");check(await evalv("JSON.parse(document.getElementById('source').value).$sub.$rel==='is_null'"),"Q updates source");
- await clickId("run");check(await evalv("JSON.parse(document.getElementById('result').textContent)[0]===null"),"reflective replay");
- await clickPoint(await pos('#timeline button:not([data-step]):nth-last-child(3)'));
- check(await evalv("JSON.parse(document.getElementById('historical-source').value).$sub.$rel==='is_string'&&document.querySelector('#timeline [data-step]').textContent.startsWith('is_string')"),"old run owns source and events after Q/replay");
- await clickPoint(await pos('#timeline [data-step="0"]'));
- check(await evalv("JSON.parse(document.getElementById('transition-detail').textContent).observation.controller==='is_string'&&document.querySelector('#step-identities button[data-identity]').textContent==='Source controller'"),"old step exposes actual identities");
- await clickPoint(await pos('#step-identities button[data-identity]'));
- check(await evalv("document.getElementById('historical-source').value.slice(document.getElementById('historical-source').selectionStart,document.getElementById('historical-source').selectionEnd).includes('is_string')"),"historical source-controller navigation");
+ await clickRun();check(await evalv("JSON.parse(document.getElementById('result').textContent)[0]===null"),"reflective replay");
+ await clickPoint(await pos('[data-history-run="1"]'));
+ check(await evalv("JSON.parse(document.getElementById('historical-source').value).$sub.$rel==='is_string'&&!!document.querySelector('[data-trace-event]')"),"old run owns source and actual trace after reflection");
+ const oldControllerEvent=await evalv("Array.from(document.querySelectorAll('[data-trace-event]')).filter(b=>b.textContent.endsWith('V-enter'))[1].dataset.traceEvent");
+ await clickPoint(await pos('[data-trace-event="'+oldControllerEvent+'"]'));
+ check(await evalv("JSON.parse(document.getElementById('transition-detail').textContent).state==='FINAL'&&JSON.parse(document.getElementById('transition-detail').textContent).event.op==='V-enter'"),"actual historical C2 event, no fake step");
+ check(await evalv("document.getElementById('historical-source').value.slice(document.getElementById('historical-source').selectionStart,document.getElementById('historical-source').selectionEnd).includes('is_string')"),"historical controller occurrence navigation");
  await clickId("return-current");
  check(await evalv("JSON.parse(document.getElementById('source').value).$sub.$rel==='is_null'"),"return preserves current source");
 
@@ -82,14 +83,14 @@ try{
  check(await evalv("!!document.querySelector('[data-identity=\"P:s1\"]')&&!!document.querySelector('[data-identity=\"P:s2\"]')"),"equal pair distinct identities");
  await shot("04-sharing-cycles","header");
 
- await set("example","where","change");await clickId("run");
- await selectSource('"4"');check(await evalv("document.querySelectorAll('#occurrences button').length===1&&document.querySelectorAll('#result-occurrences button').length===1"),"same selected payload in source and result");
- await clickPoint(await pos('#timeline button[data-tentative="false"]'));
- check(await evalv("JSON.parse(document.getElementById('transition-detail').textContent).trace.some(t=>t.kind==='E1.Q')"),"real E1 trace inspector");
+ await set("example","where","change");await clickRun();
+ await selectSource('"4"');check(await evalv("document.querySelectorAll('#occurrences button').length===1&&document.querySelectorAll('#result-occurrences button').length===0"),"C2 where COPY does not alias selected source payload");
+ await clickPoint(await pos('[data-trace-event="0"]'));
+ check(await evalv("JSON.parse(document.getElementById('transition-detail').textContent).state==='FINAL'&&!!JSON.parse(document.getElementById('transition-detail').textContent).event.op"),"real C2 final-state trace inspector");
  await clickId("reset");
- await set("source",'{"$rel/a":"rmvm/version","$rel/z":"unknown"}');await clickId("apply");
- const prior=await exact();await clickId("step");await clickId("step");
- check((await exact())===prior&&await evalv("document.getElementById('last-reject').textContent.includes('UNKNOWN_CONTROLLER')&&!document.querySelector('#timeline button')"),"late reject restores exact state and commits no history");
+ await set("source",'{"$rel":[7,"unknown"]}');await clickId("apply");
+ const prior=await exact();await clickRun();
+ check((await exact())===prior&&await evalv("document.getElementById('last-reject').textContent.includes('GLOBAL_NOT_FOUND')&&!document.querySelector('[data-history-run]')&&!!document.querySelector('[data-trace-event]')"),"late reject restores exact state and commits no history");
  await set("example","ent_abc","change");
  await evalv("window.prompt=()=>'\"d\"';true");await clickId("new-atom");
  check(await evalv("JSON.parse(document.getElementById('selection').textContent).payload==='d'"),"create atom");
@@ -109,9 +110,21 @@ try{
  // Both public historical entry points lead to the canonical UI, not a generation selector.
  const publicBase="http://127.0.0.1:"+server.address().port;
  for(const route of ["/","/site/","/site/mo-studio.html"]){
+  const previousOrigin=await evalv("performance.timeOrigin");
   await send("Page.navigate",{url:publicBase+route});
-  for(let i=0;i<100;i++){if(await evalv("location.pathname.endsWith('/unified-studio.html')&&!!document.querySelector('#network [data-identity]')"))break;await sleep(50)}
-  check(await evalv("location.pathname.endsWith('/unified-studio.html')&&!!document.querySelector('#network [data-identity]')"),"canonical redirect "+route);
+  let ready=false;
+  for(let i=0;i<100;i++){
+   try{
+    ready=await evalv("performance.timeOrigin!=="+previousOrigin+"&&location.pathname.endsWith('/unified-studio.html')&&!!document.querySelector('#network [data-identity]')");
+    if(ready)break;
+   }catch(error){
+    // A redirect may destroy the evaluated execution context. Only this
+    // transient navigation response is retried, never an assertion/action.
+    if(error.message!==JSON.stringify({code:-32000,message:"Inspected target navigated or closed"}))throw error;
+   }
+   await sleep(50);
+  }
+  check(ready,"canonical redirect "+route);
  }
  await evalv("window.confirm=()=>true;true");
  await set("example","ent_abc","change");await clickId("zoom-out");
@@ -146,12 +159,12 @@ try{
  await upload("import-exact",exactFile);await evalv("window.reads['model.json'].reject(Error('read failed'));true");await frame();
  check((await exact())===savedB&&await evalv("document.getElementById('import-status').textContent.includes('read failed')"),"exact read rejection reported");
  await evalv("File.prototype.text=window.realText;true");
- await set("example","ORS 000","change");await clickId("run");check(await evalv("document.getElementById('mode').textContent==='DATA'"),"DATA explicit mode");
- await set("example","ORS 100","change");await clickId("run");check(await evalv("document.getElementById('mode').textContent==='REJECT · NO_CONTROLLER'"),"NO_CONTROLLER explicit rejection");
- await set("example","where","change");await clickId("run");check(await evalv("document.getElementById('mode').textContent==='CALL'"),"CALL explicit mode");
+ await set("example","ORS 000","change");await clickId("data");check(await evalv("document.getElementById('mode').textContent==='DATA'"),"DATA explicit mode");
+ await set("example","ORS 100","change");await clickRun();check(await evalv("document.getElementById('mode').textContent==='REJECT · NO_CONTROLLER'"),"NO_CONTROLLER explicit rejection");
+ await set("example","where","change");await clickRun();check(await evalv("document.getElementById('mode').textContent==='C2 EXEC'"),"EXEC explicit mode");
 
  // The selected member relation P must remain P after result occurrence navigation.
- await set("example","ORS 000","change");await clickId("run");await selectSource('"a"');
+ await set("example","ORS 000","change");await clickId("data");await selectSource('"a"');
  const member=await evalv("JSON.parse(document.getElementById('selection').textContent).identity");
  check(member.sort==="P"&&await evalv("document.querySelectorAll('#result-occurrences button').length===1"),"result member P has occurrence");
  await clickPoint(await pos("#result-occurrences button"));
@@ -168,54 +181,54 @@ try{
  await clickId("reset");await evalv("document.getElementById('exact-details').open=true;true");await upload("import-exact",sharedFile);
  for(let i=0;i<100;i++){if((await exact())===shared)break;await sleep(25)}
  check((await exact())===shared,"257 occurrence fixture exact import");
- await clickId("run");await selectSource("0");
+ await clickId("data");await selectSource("0");
  check(await evalv("document.querySelectorAll('#occurrences button').length===256&&!!document.querySelector('#occurrences .occurrence-warning')&&document.querySelectorAll('#result-occurrences button').length===256&&!!document.querySelector('#result-occurrences .occurrence-warning')"),"both occurrence lists explicitly disclose truncation");
  check(await evalv("document.querySelectorAll('#incoming button').length===257"),"all incoming attachments exposed");
- await set("example","where","change");await clickId("run");
+ await set("example","where","change");await clickRun();
  await send("Emulation.setDeviceMetricsOverride",{width:620,height:900,deviceScaleFactor:1,mobile:false});await frame();
  await clickPoint(await pos('[data-tab-button="network"]'));
  check(await evalv("getComputedStyle(document.querySelector('[data-panel=network]')).display!=='none'&&getComputedStyle(document.querySelector('[data-panel=source]')).display==='none'"),"narrow viewport uses shared tabs");
  await clickPoint(await pos('[data-tab-button="timeline"]'));
- check(await evalv("document.querySelectorAll('#timeline [data-step]').length===6"),"tabs preserve execution session");
+ check(await evalv("document.querySelectorAll('#timeline [data-trace-event]').length>0"),"tabs preserve execution session");
 
 
 
  await send("Emulation.setDeviceMetricsOverride",{width:1440,height:1200,deviceScaleFactor:1,mobile:false});await frame();
- await set("example","PC2 filter / patch / filter","change");
- check(await evalv("document.getElementById('execution-profile').value==='PC2'&&document.getElementById('step').disabled"),"PC2 explicit profile and no fake Step");
- const pc2Before=await exact();await clickId("run");
- check(await evalv("document.getElementById('mode').textContent==='PC2 EXEC'&&JSON.parse(document.getElementById('result').textContent)[0]===null&&document.querySelectorAll('[data-pc2-event]').length===183"),"real PC2 filter patch filter");
- check((await exact())===pc2Before,"PC2 branch does not mutate applied state");
- await clickPoint(await pos('[data-pc2-event="0"]'));
- check(await evalv("JSON.parse(document.getElementById('transition-detail').textContent).state==='FINAL'"),"PC2 trace is final-state inspection");
- await clickId("adopt-pc2");check(await evalv("JSON.parse(document.getElementById('source').value).filter.$sub.$rel==='is_null'"),"adopt reflected source");
- await clickId("run");check(await evalv("JSON.parse(document.getElementById('result').textContent)[0]===null"),"execute adopted session");
+ await set("example","C2 filter / patch / filter","change");
+ check(await evalv("!document.getElementById('execution-profile')&&!document.getElementById('step')"),"C2 single route and no fake Step");
+ const pc2Before=await exact();await clickRun();
+ check(await evalv("document.getElementById('mode').textContent==='C2 EXEC'&&JSON.parse(document.getElementById('result').textContent)[0]===null&&document.querySelectorAll('[data-trace-event]').length>0"),"real C2 filter patch filter");
+ check((await exact())===pc2Before,"C2 branch does not mutate applied state");
+ await clickPoint(await pos('[data-trace-event="0"]'));
+ check(await evalv("JSON.parse(document.getElementById('transition-detail').textContent).state==='FINAL'"),"C2 trace is final-state inspection");
+ await clickId("adopt");check(await evalv("JSON.parse(document.getElementById('source').value).filter.$sub.$rel==='is_null'"),"adopt reflected source");
+ await clickRun();check(await evalv("JSON.parse(document.getElementById('result').textContent)[0]===null"),"execute adopted session");
  await shot("07-pc2-reflection","header");
- await set("example","PC2 PrepareFullReport fragment","change");await clickId("run");
+ await set("example","C2 PrepareFullReport fragment","change");await clickRun();
  check(await evalv("JSON.stringify(JSON.parse(document.getElementById('result').textContent))===JSON.stringify(['$$obj/FileName','$$obj/param11/meas_count'])"),"historical two-column fragment");
  // Identify the real loaded namespace slot from the committed trace, not a fixed ID.
- const loadButton=await evalv("Array.from(document.querySelectorAll('[data-pc2-event]')).find(b=>b.textContent.endsWith('host.load')).dataset.pc2Event");
- await clickPoint(await pos('[data-pc2-event="'+loadButton+'"]'));
+ const loadButton=await evalv("Array.from(document.querySelectorAll('[data-trace-event]')).find(b=>b.textContent.endsWith('host.load')).dataset.traceEvent");
+ await clickPoint(await pos('[data-trace-event="'+loadButton+'"]'));
  const cacheSlot=await evalv("JSON.parse(document.getElementById('transition-detail').textContent).event.slot");
- await clickId("adopt-pc2");const cacheBefore=await exact(),cacheSource=await evalv("document.getElementById('source').value");
+ await clickId("adopt");const cacheBefore=await exact(),cacheSource=await evalv("document.getElementById('source').value");
  await evalv("document.getElementById('advanced-actions').closest('details').open=true;true");
  await set("advanced-actions",JSON.stringify([{op:"deleteRelation",id:cacheSlot}]));await clickId("advanced-apply");
- check((await exact())===cacheBefore&&await evalv("document.getElementById('last-reject').textContent.includes('PC2_CACHE_SLOT_PROTECTED')"),"PC2 adopted cache deletion rejected by real R0 editor");
- check((await evalv("document.getElementById('source').value"))===cacheSource,"PC2 rejected edit preserves source");
- await clickId("run");
- check(await evalv("JSON.stringify(JSON.parse(document.getElementById('result').textContent))===JSON.stringify(['$$obj/FileName','$$obj/param11/meas_count'])&&Array.from(document.querySelectorAll('[data-pc2-event]')).some(b=>b.textContent.endsWith('host.cache-hit'))"),"PC2 rerun after editor reject uses cached namespace");
+ check((await exact())===cacheBefore&&await evalv("document.getElementById('last-reject').textContent.includes('PC2_CACHE_SLOT_PROTECTED')"),"C2 adopted cache deletion rejected by real R0 editor");
+ check((await evalv("document.getElementById('source').value"))===cacheSource,"C2 rejected edit preserves source");
+ await clickRun();
+ check(await evalv("JSON.stringify(JSON.parse(document.getElementById('result').textContent))===JSON.stringify(['$$obj/FileName','$$obj/param11/meas_count'])&&Array.from(document.querySelectorAll('[data-trace-event]')).some(b=>b.textContent.endsWith('host.cache-hit'))"),"C2 rerun after editor reject uses cached namespace");
  await shot("08-pc2-cache-reject","header");
- await set("example","PC2 rollback","change");const pc2RejectBefore=await exact();await clickId("run");
- check((await exact())===pc2RejectBefore&&await evalv("document.getElementById('last-reject').textContent.includes('ITERATOR_FOREIGN_WRITE')&&document.querySelector('[data-pc2-event]').textContent.startsWith('ATTEMPT')"),"PC2 atomic reject with attempted trace");
- await set("example","PC2 COPY","change");await clickId("run");check(await evalv("JSON.parse(document.getElementById('result').textContent).result.x===1"),"PC2 COPY");
- await set("example","PC2 ALIAS","change");await clickId("run");check(await evalv("JSON.parse(document.getElementById('result').textContent).result.x===9"),"PC2 ALIAS");
- await set("example","PC2 VIEW","change");await clickId("run");check(await evalv("JSON.parse(document.getElementById('result').textContent).out===42"),"PC2 VIEW");
- await evalv("document.getElementById('compare-pc2').closest('details').open=true;true");await clickId("compare-pc2");
- check(await evalv("(()=>{const [a,b]=JSON.parse(document.getElementById('pc2-comparison').textContent);return a.metrics.sourceBytes===262&&b.metrics.sourceBytes===235&&JSON.stringify(a.filters)===JSON.stringify(b.filters)})()"),"actual PC2 comparison");
- const c2Before=await exact(),c2Source=await evalv("document.getElementById('source').value");
- await evalv("document.getElementById('compare-pc4').closest('details').open=true;true");await clickId("compare-pc4");
- check(await evalv("(()=>{const rows=JSON.parse(document.getElementById('pc4-comparison').textContent);return rows.length===5&&rows[0].id==='B39'&&rows[0].C0.result.out===7&&rows[0].C2.result.out===7&&rows[0].C0.sourceBytes-rows[0].C2.sourceBytes===18})()"),"PC4 actual paired role forms and bytes");
- check(await evalv("(()=>{const [a,b,c,d,e]=JSON.parse(document.getElementById('pc4-comparison').textContent);return b.C2.result===11&&c.C2.result===22&&d.C0.result===7&&d.C2.result.$ref==='$ent/A'&&e.C2.diagnostic==='PC4_OBJ_ROLE_CONFLICT'&&e.C2.committedEvents===0})()"),"PC4 caller child literal and conflict distinctions");
- check((await exact())===c2Before&&(await evalv("document.getElementById('source').value"))===c2Source,"PC4 comparison preserves applied model and editor");
+ await set("example","C2 rollback","change");const pc2RejectBefore=await exact();await clickRun();
+ check((await exact())===pc2RejectBefore&&await evalv("document.getElementById('last-reject').textContent.includes('ITERATOR_FOREIGN_WRITE')&&document.querySelector('[data-trace-event]').textContent.startsWith('ATTEMPT')"),"C2 atomic reject with attempted trace");
+ await set("example","C2 COPY","change");await clickRun();check(await evalv("JSON.parse(document.getElementById('result').textContent).result.x===1"),"C2 COPY");
+ await set("example","C2 ALIAS","change");await clickRun();check(await evalv("JSON.parse(document.getElementById('result').textContent).result.x===9"),"C2 ALIAS");
+ await set("example","C2 VIEW","change");await clickRun();check(await evalv("JSON.parse(document.getElementById('result').textContent).out===42"),"C2 VIEW");
+ for(const [name,expected] of [["C2 roles",{out:7}],["C2 caller",11],["C2 child",22],["C2 literal",{$ref:"$ent/A"}]]){
+  await set("example",name,"change");const before=await exact();await clickRun();
+  check(JSON.stringify(await evalv("JSON.parse(document.getElementById('result').textContent)"))===JSON.stringify(expected)&&await exact()===before,name+" actual fixed C2 result and unchanged applied model");
+ }
+ await set("example","C2 conflict","change");const conflictBefore=await exact();await clickRun();
+ check(await exact()===conflictBefore&&await evalv("document.getElementById('last-reject').textContent.includes('PC4_OBJ_ROLE_CONFLICT')"),"C2 role conflict atomic");
+ check(await evalv("!document.getElementById('compare-pc4')&&!document.getElementById('compare-pc2')"),"historical comparison is test-only");
  console.log("Unified Studio checks:",n);
 }finally{ws?.close();if(browser&&browser.exitCode===null&&browser.signalCode===null){const closed=new Promise(r=>browser.once("close",r));browser.kill();await Promise.race([closed,sleep(3000)]);if(browser.exitCode===null&&browser.signalCode===null){browser.kill("SIGKILL");await Promise.race([closed,sleep(1000)]);}}server.closeAllConnections();await new Promise(r=>server.close(r));await rm(tmp,{recursive:true,force:true,maxRetries:10,retryDelay:150});}

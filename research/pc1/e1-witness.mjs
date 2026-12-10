@@ -15,8 +15,9 @@ import {
   serializeLosslessMO,
   validateMOState
 } from "../../src/mo-core.js";
-import { projectPlainJSONTransaction } from "../../src/mo-json.js";
+import { projectPlainJSONTransaction, SequentialMOAllocator, embedPlainJSON, projectPlainJSON } from "../../src/mo-json.js";
 
+export const NATURAL_JSON_ROOT_SLOT = "j1:source-root";
 const FRAME_ROLES = Object.freeze(["E", "O", "R", "S"]);
 const ROOT_TO_ROLE = Object.freeze({ ent: "E", obj: "O", rel: "R", sub: "S" });
 const DUPLET_LABEL = Role("pc1:e1:duplet");
@@ -724,3 +725,32 @@ class ReversibleE1Transaction {
 export function beginE1Transaction(state){return new ReversibleE1Transaction(state);}
 
 export { Key, N, P, Role };
+
+// Shared Natural JSON value projection and subjectivation. No execution here.
+export function subjectivateNaturalJSON(source) {
+  const embedded = embedPlainJSON(source, {
+    allocator: new SequentialMOAllocator({
+      nodePrefix: "j1srcN:",
+      relationPrefix: "j1srcP:"
+    })
+  });
+  let state = createE1State(embedded.state);
+  const rootSlot = createDuplet(state, {
+    id: NATURAL_JSON_ROOT_SLOT,
+    begin: embedded.root,
+    end: embedded.root
+  });
+  if (rootSlot.outcome.status !== "OK") rejectE1(rootSlot.outcome.diagnostic ?? "SOURCE_ROOT_SLOT");
+  state = rootSlot.state;
+  return {
+    state,
+    sourceRoot: embedded.root,
+    subjectivationTrace: embedded.trace
+  };
+}
+
+export function objectivateNaturalJSON(program) {
+  validateE1State(program.state);
+  return projectPlainJSON(program.state.mo, program.state.mo.roots[0]);
+}
+

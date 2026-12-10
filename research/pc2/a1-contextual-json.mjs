@@ -9,7 +9,8 @@ import {
   executeMOAtomically,
   sameEndpoint
 } from "../../src/mo-core.js";
-import { projectPlainJSON } from "../../src/mo-json.js";
+import { projectPlainJSON, projectPlainJSONIndexed } from "../../src/mo-json.js";
+import { parseJSONSource } from "../../src/strict-json.js";
 import {
   beginE1Transaction,
   createDuplet,
@@ -17,11 +18,12 @@ import {
   deserializeE1State,
   frameRoleSlot,
   serializeE1State,
-  validateE1State
+  validateE1State,
+  NATURAL_JSON_ROOT_SLOT,
+  subjectivateNaturalJSON
 } from "../pc1/e1-witness.mjs";
-import { subjectivateNaturalJSON } from "../pc1/j1-natural-json.mjs";
 
-export const PC2_A1_ROOT_SOURCE_SLOT = "j1:source-root";
+export const PC2_A1_ROOT_SOURCE_SLOT = NATURAL_JSON_ROOT_SLOT;
 const ROLE_KEY = Object.freeze({ O: "$obj", R: "$rel", S: "$sub" });
 const PC4_O_REF = "$objref";
 const PC4_O_PROFILE = "obj-role-v1";
@@ -1465,9 +1467,9 @@ function checkNumericTag(value, tag) {
       (tag!=="unsigned" || value>=0)) return;
   reject("NUMERIC_METADATA_REQUIRED");
 }
-function rawNumericInput(text) {
+function rawNumericInput(text, maxNodes = text.length) {
   const marker=Symbol("numeric-token");
-  const parsed=JSON.parse(text,(_key,value,context)=>{
+  const {value:parsed}=parseJSONSource(text,{maxNodes,reviver:(_key,value,context)=>{
     if (typeof value!=="number") return value;
     if (!context?.source) reject("NUMERIC_RAW_CONTEXT_REQUIRED");
     const token=context.source;
@@ -1476,7 +1478,7 @@ function rawNumericInput(text) {
     if (tag!=="float" && tag!=="float:-0" && !Number.isSafeInteger(value)) reject("NUMERIC_RANGE");
     checkNumericTag(value,tag);
     return {[marker]:true,value,tag};
-  });
+  }});
   const tags=new Map();
   function unwrap(v,path=[]) {
     if(v && typeof v==="object" && v[marker]) {
@@ -1488,10 +1490,14 @@ function rawNumericInput(text) {
   }
   return {value:unwrap(parsed),tags};
 }
-function parsedNumericInput(value) {
+function parsedNumericInput(value,providedTags) {
   const tags=new Map();
   function visit(v,path=[]) {
-    if(typeof v==="number")tags.set(JSON.stringify(path),defaultNumericTag(v));
+    if(typeof v==="number"){
+      const key=JSON.stringify(path),tag=providedTags?providedTags.get(key):defaultNumericTag(v);
+      if(providedTags)checkNumericTag(v,tag);
+      tags.set(key,tag);
+    }
     else if(Array.isArray(v))v.forEach((c,i)=>visit(c,[...path,i]));
     else if(v && typeof v==="object")for(const [k,c] of Object.entries(v))visit(c,[...path,k]);
   }
@@ -1666,18 +1672,70 @@ function primitiveS3(tx,frameId,name) {
   }
   reject("UNKNOWN_CONTROLLER");
 }
-export function createPC3S3Session(source,{registry={},rawSource=false,rawRegistry={}}={}){
-  const input=rawSource?rawNumericInput(source):parsedNumericInput(source);
+export function createPC3S3Session(source,{registry={},rawSource=false,rawRegistry={},sourceMaxNodes,modelState}={}){
+  if(modelState!==undefined&&(rawSource||source!==null))reject("INVALID_SOURCE_MODEL");
+  const input=modelState===undefined?(rawSource?rawNumericInput(source,sourceMaxNodes):parsedNumericInput(source)):null;
   const entries=registry instanceof Map?[...registry]:Object.entries(registry);
   const typed=new Map(entries.map(([k,v])=>[k,parsedNumericInput(v)]));
   for(const [k,v] of Object.entries(rawRegistry))typed.set(k,rawNumericInput(v));
-  const session=createPC2A1Session(input.value,{registry:new Map([...typed].map(([k,v])=>[k,v.value]))});
+  if(modelState!==undefined)validateE1State(modelState);
+  const state=modelState??subjectivateNaturalJSON(input.value).state;
+  const session=sessionFromState(state,new Map([...typed].map(([k,v])=>[k,v.value])));
   session.numericTags=new Map();
   session.registryTags=new Map([...typed].map(([k,v])=>[k,[...v.tags]]));
-  walkNumeric(session.state,session.sourceRoot,(id,value,path)=>{
+  if(input)walkNumeric(session.state,session.sourceRoot,(id,value,path)=>{
     const tag=input.tags.get(JSON.stringify(path));checkNumericTag(value,tag);session.numericTags.set(id,tag);
   });
+  else for(const [id,node] of state.mo.nodes)if(node.kind==="number")session.numericTags.set(id,defaultNumericTag(node.payload));
   return session;
+}
+
+// R0 edits keep the existing occurrence identities. Numeric M follows live N,
+// not JSON paths; only new or changed parsed numeric payloads get default tags.
+export function reconcilePC3NumericState(session,state){
+  const numericTags=new Map();
+  for(const [id,node] of state.mo.nodes)if(node.kind==="number"){
+    const old=session.state.mo.nodes.get(id);
+    const tag=old?.kind==="number"&&old.payload===node.payload?session.numericTags.get(id):defaultNumericTag(node.payload);
+    checkNumericTag(node.payload,tag);numericTags.set(id,tag);
+  }
+  return {...session,state,numericTags};
+}
+
+// Shared publication boundary for C2 receipts and Studio edits/adoption.
+// A manual edit preserves host namespace bindings; descendants remain editable.
+export function validateSessionPublication(session,previous=null,receipt=null){
+ const {state,sourceRoot,registry,namespace}=session;
+ validateE1State(state);
+ if(!(registry instanceof Map)||!(namespace instanceof Map))reject("INVALID_SESSION_METADATA");
+ const mo=state.mo,anchor=mo.relations.get(NATURAL_JSON_ROOT_SLOT);
+ if(!mo.roots[0]||!anchor?.bound||!sameEndpoint(anchor.target,mo.roots[0])||!sameEndpoint(sourceRoot,mo.roots[0]))reject("SOURCE_ROOT_INCOHERENT");
+ for(const [name,id] of namespace){
+  const slot=mo.relations.get(id);
+  if(!registry.has(name)||!slot?.bound||!sameEndpoint(slot.owner,sourceRoot)||slot.label.kind!=="role"||slot.label.value!=="pc1:e1:duplet")reject("PC2_CACHE_SLOT_PROTECTED");
+  if(previous){
+   const old=previous.state.mo.relations.get(id);
+   if(!old?.bound||!sameEndpoint(old.owner,slot.owner)||!sameEndpoint(old.target,slot.target)||old.label.kind!==slot.label.kind||old.label.value!==slot.label.value)reject("PC2_CACHE_SLOT_PROTECTED");
+  }
+ }
+ if(!(session.numericTags instanceof Map)||!(session.registryTags instanceof Map))reject("NUMERIC_METADATA_REQUIRED");
+ for(const [id,node] of mo.nodes)if(node.kind==="number")checkNumericTag(node.payload,session.numericTags.get(id));
+ if(session.registryTags.size!==registry.size)reject("NUMERIC_METADATA_REQUIRED");
+ for(const [name,value] of registry){
+  const entries=session.registryTags.get(name);
+  if(!Array.isArray(entries))reject("NUMERIC_METADATA_REQUIRED");
+  const tags=new Map(entries);
+  if(tags.size!==entries.length)reject("NUMERIC_METADATA_REQUIRED");
+  const observed=parsedNumericInput(value,tags).tags;
+  if(observed.size!==tags.size)reject("NUMERIC_METADATA_REQUIRED");
+ }
+ if(receipt){
+  const frame=state.frames.get(receipt.hostFrame),slot=receipt.resultSlot;
+  if(!frame||frame.parent!==null||slot?.sort!=="P"||frame.roles.R!==slot.id||
+    !Array.isArray(receipt.committedTrace)&&!Array.isArray(receipt.trace))reject("INVALID_EXECUTION_RECEIPT");
+  const relation=requireRelation(state,slot);
+  if(!jsonEqual(projectPlainJSONIndexed(mo,relation.target),cloneJSON(receipt.result)))reject("INVALID_EXECUTION_RECEIPT");
+ }
 }
 
 function primitiveConditional(tx, frameId, name) {
@@ -2340,7 +2398,8 @@ function executeSlot(tx, frameId, slot) {
   const { members } = objectMembers(tx, slot);
   const c2 = tx.pc4Profile === PC4_ROLE_PROFILE;
   if (members.has(ROLE_KEY.R) || (c2 && members.has(PC4_REF_KEY.R))) return executeEntity(tx, frameId, slot);
-  if (isA2Family(tx.profile) && slot.id === PC2_A1_ROOT_SOURCE_SLOT &&
+  // C2 reserves exact role keys in EXEC at every depth, not in DATA.
+  if (isA2Family(tx.profile) && (c2 || slot.id === PC2_A1_ROOT_SOURCE_SLOT) &&
       (members.has(ROLE_KEY.O) || members.has(ROLE_KEY.S) ||
        ((c2 || tx.pc4Profile === PC4_O_PROFILE) && members.has(PC4_O_REF)) ||
        (c2 && members.has(PC4_REF_KEY.S)))) {
@@ -2350,13 +2409,16 @@ function executeSlot(tx, frameId, slot) {
 }
 
 export function createPC2A1Session(source, { registry = {} } = {}) {
-  const program = subjectivateNaturalJSON(source);
+  return sessionFromState(subjectivateNaturalJSON(source).state,registry);
+}
+
+function sessionFromState(state,registry) {
   const registryMap = registry instanceof Map
     ? new Map([...registry.entries()].map(([key, value]) => [key, cloneJSON(value)]))
     : new Map(sortedObjectEntries(registry).map(([key, value]) => [key, cloneJSON(value)]));
   const session = {
-    state: program.state,
-    sourceRoot: endpointCopy(program.sourceRoot),
+    state,
+    sourceRoot: canonicalSourceRootFromState(state),
     registry: registryMap,
     namespace: new Map(),
     allocator: { N: 1, P: 1, F: 1 },
