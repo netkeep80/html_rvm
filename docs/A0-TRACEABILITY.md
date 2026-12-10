@@ -69,9 +69,9 @@ Companion to [архитектурный синтез](ARCHITECTURE-A0.md), exac
 | [HRVM-WRITE-SCOPE-001](../requirements/HRVM-WRITE-SCOPE-001.rg.yaml) | C | D | §5, I4 | document-port.d.ts and docs single provider; no global CAS/consensus; implement only scoped contract. |
 | [HRVM-WRITE-TRIGGER-001](../requirements/HRVM-WRITE-TRIGGER-001.rg.yaml) | C | P | §5, I2/I4 | C21/22 no writer in working-session; actual explicit trigger test C23/24 missing. |
 
-## 2. Research requirements: 38/38 separate from normative partition
+## 2. Research requirements: 38/38 BASE + 1 A0 candidate, separate from normative partition
 
-The following IDs remain research artifacts (no automatic current promotion); scoped decisions are external author receipts, not changes to flags. Each listed ID routes to its existing artifact/tests in the native graph and to the cited gate.
+The following 38 BASE IDs remain research artifacts (no automatic current promotion); scoped decisions are external author receipts, not changes to flags. One new [HRVM-MO-A0-001](../requirements/research/HRVM-MO-A0-001.rg.yaml) registers the already authorized A0 deliverable and causal links to both documents; all lifecycle flags false, no new behavioral verification claim. Total research IDs in candidate: 39. Each listed ID routes to its existing artifact/tests in the native graph and to the cited gate.
 | IDs (HRVM- prefix) | Accepted evidence / disposition |
 |---|---|
 | [MO-EXEC-001](../requirements/research/HRVM-MO-EXEC-001.rg.yaml), [MO-PARITY-001](../requirements/research/HRVM-MO-PARITY-001.rg.yaml), [MO-COMPACT-001](../requirements/research/HRVM-MO-COMPACT-001.rg.yaml) | PC3/PC4 closed scoped; #18/7202378622; broader production execution/compactness not asserted; I1/I3 |
@@ -146,4 +146,4 @@ Existing baseline native Node793/793, Unified69/69, guard345/345; A0 docs-only C
 
 ## 5. Conflicts and acceptance boundary
 
-See architecture §8: six reconciliation items (C2 public entry, preservation of existing raw duplicate rejection, entity/lambda admission, numeric tags, requirement/evidence scope, WorkingSession integration). No change to normative text or flags proposed in this PR. No new verified_by. Candidate 12 reviewed but not promoted. All 38 research IDs routed, not new requirements. A0 proposes bounded deferrals, not full D1–D4 closure. If a necessary operation contradicts an accepted law, isolate exact witness and revise only that slice. A0 independent read-only audit and separate author acceptance remain required before production. 
+See architecture §8: six reconciliation items (C2 public entry, preservation of existing raw duplicate rejection, entity/lambda admission, numeric tags, requirement/evidence scope, WorkingSession integration). No change to normative text or flags proposed in this PR. No new verified_by. Candidate 12 reviewed but not promoted. All 38 BASE research IDs routed unchanged; one new non-authoritative A0 candidate registers this deliverable only. A0 proposes bounded deferrals, not full D1–D4 closure. If a necessary operation contradicts an accepted law, isolate exact witness and revise only that slice. A0 independent read-only audit and separate author acceptance remain required before production. 
