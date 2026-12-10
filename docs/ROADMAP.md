@@ -1,6 +1,28 @@
 # План проекта и контроль непрерывности
 
-## Актуальный маршрут — 29.11.2026 · PJ-R1
+## Контрольная точка — 10.12.2026 · V5-A R1
+
+Этот раздел синхронизирует состояние, но не изменяет утверждённый порядок, нормативную authority или исторические доказательства. Источники: [#18 — PJ-R1](https://github.com/netkeep80/html_rvm/issues/18), [#84 — V4/V5](https://github.com/netkeep80/html_rvm/issues/84).
+
+| Этап | Статус и граница |
+|---|---|
+| S0 / S1A / R0 / E1 / E2 / J1 | Принятые ограниченные срезы; полный DocumentPort conformance и общая полнота PC1 не доказаны |
+| V1–V3 / PC2 Studio | Интегрированы; [#52](https://github.com/netkeep80/html_rvm/issues/52) закрыт, общие PC2 обязательства сохранены |
+| PJ-A…D | COMPLETED SCOPED; [авторская приёмка и D01–D07](https://github.com/netkeep80/html_rvm/issues/57#issuecomment-7358457753) |
+| PC3 | COMPLETED SCOPED, PR #62–77; [gate](https://github.com/netkeep80/html_rvm/issues/61#issuecomment-7389782857); исторический корпус исполняется в объявленной области |
+| PC4 | COMPLETED SCOPED, [независимый gate и postmerge](https://github.com/netkeep80/html_rvm/issues/78#issuecomment-7394382745); 17 518→15 758 байт model+entry, 20 307→18 547 байт full15+support |
+| V4-A | AUTHOR_ACCEPTED, PR #85 merged; [receipt](https://github.com/netkeep80/html_rvm/pull/85#issuecomment-7395175415), postmerge 47224655726 / 47224655981 SUCCESS |
+| V5-A | AUTHOR_ACCEPTED, PR #86 merged; [technical gate](https://github.com/netkeep80/html_rvm/pull/86#issuecomment-7587854954). Native36/36, 130 transitions, raw recomputation1689/1689, Node786/786, guard341/341, Unified69/69. Experimental opt-in only; heap savings aggregate23.6122%, hybrid23.6142% at n=10000 |
+| V5 overall | V5-A postmerge PASS; bounded V4/V5 closure proposed, author decision pending; no mandatory additional optimization without measured bottleneck |
+| PJ-E / S1B+ / S2–S4 | Unfinished; separate approved scopes, no production carrier selected |
+
+Exact V5-A merge `bb8a8d6245bc4679685f061e9318556b8a6bc196`, TREE `84d5af1712cd66d49b05f8d9c36c930f4da473b2`; [postmerge contract](https://github.com/netkeep80/html_rvm/actions/runs/48558558484), [Pages](https://github.com/netkeep80/html_rvm/actions/runs/48558558443). Оба workflow SUCCESS; Node786/786, Unified69/69; [итоговое свидетельство](https://github.com/netkeep80/html_rvm/issues/84#issuecomment-7587978039).
+
+NEXT: postmerge verified. Read-only preflight found no separately measured marginal benefit justifying another optimization. [Scoped closure candidate](https://github.com/netkeep80/html_rvm/issues/84#issuecomment-7587978039) awaits author decision instead of extending experiments indefinitely. No production runtime change, carrier selection or new exhaustive matrix. Preserve D01–D07, PC1/PC2/D2–D4/A0 residual obligations; after V4/V5 follow #18 and separately approve any PJ-E or HTML DBMS implementation. Do not equate merge or measured benefit with universal equivalence or production readiness.
+
+Исторические записи и прежние контрольные точки ниже сохранены; их NEXT/status относятся к датам этих записей.
+
+## Историческая контрольная точка — 29.11.2026 · PJ-R1
 
 Источник и полная программа: [Issue #18](https://github.com/netkeep80/html_rvm/issues/18), раздел «Актуальная консолидированная программа — PJ-R1 / 29.11.2026». Исторические записи ниже сохранены; этот маршрут имеет приоритет над их устаревшими статусами, но не изменяет принятую математическую authority.
 
@@ -20,7 +42,7 @@
 
 PC2 Studio #52 CLOSED, #53 AUTHOR_ACCEPTED · MERGED · PUBLISHED 01.19; [итоговое свидетельство](https://github.com/netkeep80/html_rvm/issues/52#issuecomment-7261722791), [ANet g117](https://github.com/netkeep80/html_rvm/issues/18#issuecomment-7261723701).
 
-## Актуальный маршрут — 26.11.2026 · авторская дельта
+## Историческая контрольная точка — 26.11.2026 · авторская дельта
 
 Источник: [Issue #18 / 7202378622](https://github.com/netkeep80/html_rvm/issues/18#issuecomment-7202378622), [handoff #29 / 7202383209](https://github.com/netkeep80/html_rvm/issues/29#issuecomment-7202383209). Эта дельта задаёт порядок следующих работ; исторические результаты, RESEARCH-PLAN-R2, D1/A/B OPEN/BLOCK, G05-E, I4/I5 и исходные доказательные обязательства сохраняются. Старые статусы ниже — исторические записи, не актуальный порядок выполнения.
 
