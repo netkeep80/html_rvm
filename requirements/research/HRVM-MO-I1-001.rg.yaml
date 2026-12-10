@@ -1,6 +1,6 @@
 format: repo-guard/requirement-v1
 id: HRVM-MO-I1-001
-normative: "### HRVM-MO-I1-001 — Кандидат реализации I1 MUST переиспользовать принятое ядро N/P и единый C2 dispatcher, обеспечивать классификацию актуальных EXEC-конструкций по A0 R2, включая отказ ролевых форм без контроллера на любой глубине, сохранение DATA, леса контекстов и числовых наблюдений, и проходить все принятые регрессии PC4; единый допуск raw JSON отвергает повторные декодированные ключи, фиксированная точка входа C2 использует существующий worker/watchdog без выбора грамматики. Никаких новых параллельных исполнителей."
+normative: "### HRVM-MO-I1-001 — Кандидат реализации I1 MUST переиспользовать принятое ядро N/P и единый C2 dispatcher, обеспечивать классификацию актуальных EXEC-конструкций по A0 R2, включая отказ ролевых форм без контроллера на любой глубине, сохранение DATA, леса контекстов и числовых наблюдений, и проходить все принятые регрессии PC4; единый допуск raw JSON отвергает повторные декодированные ключи, фиксированная точка входа C2 использует существующий worker/watchdog без выбора грамматики; Studio использует фактическую C2-сессию при Run, редактировании и принятии результата с сохранением M; DATA отделён, исторические сравнения test-only. Никаких новых параллельных исполнителей."
 lifecycle: { accepted: false, current: false, published: false }
 relations:
   - predicates: [ derives_from ]
@@ -23,3 +23,15 @@ relations:
     target: { kind: artifact, path: "research/pc3-s5c1/deadline.mjs" }
   - predicates: [ verified_by ]
     target: { kind: artifact, path: "tools/smoke-mo-unified.mjs" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "site/unified-studio.js" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "site/unified-studio.html" }
+  - predicates: [ implemented_by ]
+    target: { kind: artifact, path: "tools/build-pages.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "tests/unified-session.test.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "tests/playground-pages.test.mjs" }
+  - predicates: [ verified_by ]
+    target: { kind: artifact, path: "tests/pc4-c.test.mjs" }
