@@ -1,4 +1,4 @@
-import { snapshotPC2A1Session, createPC3S3Session, reconcilePC3NumericState } from "../research/pc2/a1-contextual-json.mjs";
+import { snapshotPC2A1Session, createPC3S3Session, reconcilePC3NumericState, validateSessionPublication } from "../research/pc2/a1-contextual-json.mjs";
 import { executeC2Timed } from "../research/pc3-s5c1/deadline.mjs";
 import { cloneStrictJSON, parseJSONSource, sourceRanges } from "../src/strict-json.js";
 import { N,P,Role,createMOState,executeMOAtomically,sameEndpoint } from "../src/mo-core.js";
@@ -36,20 +36,6 @@ const c2Examples={
 for(const controller of ["=","ALIAS"])c2Examples["C2 "+(controller==="="?"COPY":"ALIAS")]={a:{x:1},b:{x:2},$rel:[{$objref:"$ent/a",$rel:controller,$subref:"$ent/b"},{$obj:9,$rel:"=",$subref:"$ent/a/x"},{"$rel/result":{$objref:"$ent/b",$rel:"="}}]};
 for(const [name,value] of Object.entries(c2Examples))examples[name]=JSON.stringify(value,null,2);
 export function exampleExecution(name){return {registry:name==="C2 PrepareFullReport fragment"?{"#":{eq_entity_name:"="}}:{}}}
-// A manual edit preserves host namespace bindings. Their descendants remain editable.
-function validateSessionPublication(session,previous=null){
- const {state,sourceRoot,registry,namespace}=session;
- const mo=state.mo,anchor=mo.relations.get(NATURAL_JSON_ROOT_SLOT);
- if(!mo.roots[0]||!anchor?.bound||!sameEndpoint(anchor.target,mo.roots[0])||!sameEndpoint(sourceRoot,mo.roots[0]))throw Error("SOURCE_ROOT_INCOHERENT");
- for(const [name,id] of namespace){
-  const slot=mo.relations.get(id);
-  if(!registry.has(name)||!slot?.bound||!sameEndpoint(slot.owner,sourceRoot)||slot.label.kind!=="role"||slot.label.value!=="pc1:e1:duplet")throw Error("PC2_CACHE_SLOT_PROTECTED");
-  if(previous){
-   const old=previous.state.mo.relations.get(id);
-   if(!old?.bound||!sameEndpoint(old.owner,slot.owner)||!sameEndpoint(old.target,slot.target)||old.label.kind!==slot.label.kind||old.label.value!==slot.label.value)throw Error("PC2_CACHE_SLOT_PROTECTED");
-  }
- }
-}
 function executionMetrics(program,text,run,ms){
  const state=run.session.state;
  return {sourceBytes:text===null?null:new TextEncoder().encode(JSON.stringify(JSON.parse(text))).length,
@@ -196,9 +182,10 @@ export function createUnifiedSession(text=examples.where,{model=null,registry={}
  function guard(){if(attempt||draft!==appliedText)throw Error("Stop or apply first")}
  function rejectAttempt(kind,detail){diagnostic=detail;lastReject={kind,diagnostic:detail}}
  function fresh(sort){let i=1;while(applied.state.mo.used[sort].has("studio:"+sort+":"+i))i++;return "studio:"+sort+":"+i}
- function publish(program,replacement=false){
+ function publish(program,replacement=false,receipt=null){
   const next=replacement?program:applied.numericTags?reconcilePC3NumericState(applied,program.state):program;
-  if(next.numericTags)validateSessionPublication(next,replacement?null:applied);
+  if(receipt||next.numericTags)validateSessionPublication(next,replacement?null:applied,receipt);
+  else validateE1State(next.state);
   let projection=null,error=null;
   try{projection=JSON.stringify(objectivateNaturalJSON(next),null,2)}catch(e){error=e.diagnostic??e.message}
   reset();applied=next;draft=appliedText=projection;projectionDiagnostic=error;projectionPartial=true;
@@ -209,7 +196,7 @@ export function createUnifiedSession(text=examples.where,{model=null,registry={}
   const t=executeMOAtomically(applied.state.mo,actions);
   if(t.outcome.status!=="OK"){rejectAttempt("edit",t.outcome.diagnostic);return t}
   const state={...applied.state,mo:t.state};
-  try{validateE1State(state);publish({state})}catch(e){rejectAttempt("edit",e.diagnostic??e.message);return {state:applied.state.mo,outcome:{status:"REJECT",diagnostic,semanticChange:false},trace:[]}}
+  try{publish({state})}catch(e){rejectAttempt("edit",e.diagnostic??e.message);return {state:applied.state.mo,outcome:{status:"REJECT",diagnostic,semanticChange:false},trace:[]}}
   const edit={kind:"edit",actions,outcome:t.outcome,trace:t.trace};edits.push(edit);history.push(edit);return t;
  }
  async function run({maxTimeMs=10000}={}){
@@ -227,7 +214,11 @@ export function createUnifiedSession(text=examples.where,{model=null,registry={}
    runs.push(branch);history.push({kind:"run",run:branch});return branch;
   }finally{attempt=null}
  }
- function adopt(){guard();if(branch?.mode!=="C2 EXEC")throw Error("No committed C2 branch");publish(branch.program,true);return applied}
+ function adopt(){
+  guard();if(branch?.mode!=="C2 EXEC")throw Error("No committed C2 branch");
+  try{publish(branch.program,true,branch);return applied}
+  catch(e){branch=null;rejectAttempt("adopt",e.diagnostic??e.message);throw e}
+ }
  function data(){
   guard();const result=objectivateNaturalJSON(applied);
   reset();branch={mode:"DATA",program:applied,result,resultEndpoint:applied.state.mo.roots[0],trace:[],sourceProgram:applied,sourceText:appliedText};return branch;

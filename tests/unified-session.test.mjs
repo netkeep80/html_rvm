@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {Worker} from "node:worker_threads";
 import {createUnifiedSession,examples,mathematicalExample,sourceRanges,sourceIdentityAt,rangesForIdentity,readDocumentDraft,readLocalJSON,networkPresentation,sourceOccurrenceInfo,occurrenceIdentity,incomingAttachments,createImportCoordinator} from "../site/unified-session.js";
 import {stepNaturalJSON,executeNaturalJSON,subjectivateNaturalJSON,inspectNaturalEntity} from "../research/pc1/j1-natural-json.mjs";
 import {serializeE1State,deserializeE1State,frameRoleSlot} from "../research/pc1/e1-witness.mjs";
@@ -319,4 +320,51 @@ test("I1-C04 C2 public authored examples cover accepted PC4 distinctions",async(
   const s=createUnifiedSession(examples[name]);assert.deepEqual((await s.run()).result,value);
  }
  const s=createUnifiedSession(examples["C2 conflict"]);assert.equal(await s.run(),null);assert.equal(s.lastReject.diagnostic,"PC4_OBJ_ROLE_CONFLICT");
+});
+
+ // Mutate only synthetic receipts; the production entry and real worker stay unchanged.
+const invalidI1Receipts=[
+ ["E1 dangling parent",r=>{r.program.state.frames.get(r.hostFrame).parent="absent"}],
+ ["M missing",r=>{delete r.program.numericTags}],
+ ["M missing live tag",r=>{r.program.numericTags.delete(r.resultEndpoint.id)}],
+ ["M invalid live tag",r=>{r.program.numericTags.set(r.resultEndpoint.id,"float:-0")}],
+ ["M missing registry tag",r=>{r.program.registryTags.set("seed",[])}],
+ ["source root",r=>{r.program.sourceRoot={sort:"N",id:"absent"}}],
+ ["namespace",r=>{r.program.namespace.set("absent","absent")}],
+ ["result value",r=>{r.result=8}],
+ ["result slot",r=>{r.resultSlot={sort:"P",id:"j1:source-root"}}]
+];
+test("I1-D01 malformed worker successes are rejected before branch publication",async t=>{
+ const s=createUnifiedSession('{"$obj":7.0,"$rel":"="}',{registry:{seed:1}});
+ const before=s.sessionSnapshot,applied=s.applied,good=await s.run();
+ assert.equal(good.result,7);s.reset();
+ const history=s.history,runs=s.runs;
+ for(const [name,damage] of invalidI1Receipts){
+  const r=structuredClone(good);damage(r);
+  const receipt={session:r.program,result:r.result,resultSlot:r.resultSlot,hostFrame:r.hostFrame,
+    diagnostic:null,attemptedTrace:r.trace,committedTrace:r.trace};
+  t.mock.method(Worker.prototype,"postMessage",function(){queueMicrotask(()=>this.emit("message",receipt))});
+  try{
+   assert.equal(await s.run(),null,name);
+   assert.equal(s.lastReject.diagnostic,"INVALID_EXECUTION_RECEIPT",name);
+   assert.equal(s.branch,null,name);assert.equal(s.applied,applied,name);
+   assert.equal(s.sessionSnapshot,before,name);
+   assert.deepEqual(s.history,history,name);assert.deepEqual(s.runs,runs,name);
+  }finally{t.mock.restoreAll()}
+ }
+ assert.equal((await s.run()).result,7);s.adopt();
+ assert.equal(s.applied.numericTags.get(good.resultEndpoint.id),"float");
+});
+test("I1-D02 Adopt rechecks E1, M, root, namespace and result before replacing applied",async()=>{
+ const s=createUnifiedSession('{"$obj":7.0,"$rel":"="}',{registry:{seed:1}});
+ const before=s.sessionSnapshot,applied=s.applied;
+ for(const [name,damage] of invalidI1Receipts){
+  const r=await s.run();assert.equal(r.result,7,name);
+  const history=s.history,runs=s.runs;damage(r);
+  assert.throws(()=>s.adopt(),undefined,name);
+  assert.equal(s.applied,applied,name);assert.equal(s.sessionSnapshot,before,name);
+  assert.equal(s.branch,null,name);assert.equal(s.lastReject.kind,"adopt",name);
+  assert.deepEqual(s.history,history,name);assert.deepEqual(s.runs,runs,name);
+ }
+ const good=await s.run();s.adopt();assert.equal(s.applied,good.program);
 });

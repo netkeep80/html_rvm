@@ -9,7 +9,7 @@ import {
   executeMOAtomically,
   sameEndpoint
 } from "../../src/mo-core.js";
-import { projectPlainJSON } from "../../src/mo-json.js";
+import { projectPlainJSON, projectPlainJSONIndexed } from "../../src/mo-json.js";
 import { parseJSONSource } from "../../src/strict-json.js";
 import {
   beginE1Transaction,
@@ -1490,10 +1490,14 @@ function rawNumericInput(text, maxNodes = text.length) {
   }
   return {value:unwrap(parsed),tags};
 }
-function parsedNumericInput(value) {
+function parsedNumericInput(value,providedTags) {
   const tags=new Map();
   function visit(v,path=[]) {
-    if(typeof v==="number")tags.set(JSON.stringify(path),defaultNumericTag(v));
+    if(typeof v==="number"){
+      const key=JSON.stringify(path),tag=providedTags?providedTags.get(key):defaultNumericTag(v);
+      if(providedTags)checkNumericTag(v,tag);
+      tags.set(key,tag);
+    }
     else if(Array.isArray(v))v.forEach((c,i)=>visit(c,[...path,i]));
     else if(v && typeof v==="object")for(const [k,c] of Object.entries(v))visit(c,[...path,k]);
   }
@@ -1696,6 +1700,42 @@ export function reconcilePC3NumericState(session,state){
     checkNumericTag(node.payload,tag);numericTags.set(id,tag);
   }
   return {...session,state,numericTags};
+}
+
+// Shared publication boundary for C2 receipts and Studio edits/adoption.
+// A manual edit preserves host namespace bindings; descendants remain editable.
+export function validateSessionPublication(session,previous=null,receipt=null){
+ const {state,sourceRoot,registry,namespace}=session;
+ validateE1State(state);
+ if(!(registry instanceof Map)||!(namespace instanceof Map))reject("INVALID_SESSION_METADATA");
+ const mo=state.mo,anchor=mo.relations.get(NATURAL_JSON_ROOT_SLOT);
+ if(!mo.roots[0]||!anchor?.bound||!sameEndpoint(anchor.target,mo.roots[0])||!sameEndpoint(sourceRoot,mo.roots[0]))reject("SOURCE_ROOT_INCOHERENT");
+ for(const [name,id] of namespace){
+  const slot=mo.relations.get(id);
+  if(!registry.has(name)||!slot?.bound||!sameEndpoint(slot.owner,sourceRoot)||slot.label.kind!=="role"||slot.label.value!=="pc1:e1:duplet")reject("PC2_CACHE_SLOT_PROTECTED");
+  if(previous){
+   const old=previous.state.mo.relations.get(id);
+   if(!old?.bound||!sameEndpoint(old.owner,slot.owner)||!sameEndpoint(old.target,slot.target)||old.label.kind!==slot.label.kind||old.label.value!==slot.label.value)reject("PC2_CACHE_SLOT_PROTECTED");
+  }
+ }
+ if(!(session.numericTags instanceof Map)||!(session.registryTags instanceof Map))reject("NUMERIC_METADATA_REQUIRED");
+ for(const [id,node] of mo.nodes)if(node.kind==="number")checkNumericTag(node.payload,session.numericTags.get(id));
+ if(session.registryTags.size!==registry.size)reject("NUMERIC_METADATA_REQUIRED");
+ for(const [name,value] of registry){
+  const entries=session.registryTags.get(name);
+  if(!Array.isArray(entries))reject("NUMERIC_METADATA_REQUIRED");
+  const tags=new Map(entries);
+  if(tags.size!==entries.length)reject("NUMERIC_METADATA_REQUIRED");
+  const observed=parsedNumericInput(value,tags).tags;
+  if(observed.size!==tags.size)reject("NUMERIC_METADATA_REQUIRED");
+ }
+ if(receipt){
+  const frame=state.frames.get(receipt.hostFrame),slot=receipt.resultSlot;
+  if(!frame||frame.parent!==null||slot?.sort!=="P"||frame.roles.R!==slot.id||
+    !Array.isArray(receipt.committedTrace)&&!Array.isArray(receipt.trace))reject("INVALID_EXECUTION_RECEIPT");
+  const relation=requireRelation(state,slot);
+  if(!jsonEqual(projectPlainJSONIndexed(mo,relation.target),cloneJSON(receipt.result)))reject("INVALID_EXECUTION_RECEIPT");
+ }
 }
 
 function primitiveConditional(tx, frameId, name) {

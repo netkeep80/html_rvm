@@ -1,3 +1,5 @@
+import {validateSessionPublication} from "../pc2/a1-contextual-json.mjs";
+
 // Host-side watchdog. Timer covers worker startup, execution and receipt.
 // Monotonic recheck rejects late delivery even when the host event loop is delayed.
 const node=typeof process!=="undefined"&&!!process.versions?.node;
@@ -53,7 +55,13 @@ export async function executePC3S4Timed(session,{maxTimeMs,materialization=4096,
 // Fixed I1 entry: one C2 dispatcher, the existing indexed worker and watchdog.
 // No grammar/profile selection is exposed here. Host-granted growth and resource
 // bounds remain explicit; the admitted clock/text/exception rules are reused.
-export function executeC2Timed(session,{maxTimeMs,materialization=4096,countOperations=false,growthGrant}={}){
-  return executePC3S4Timed(session,{maxTimeMs,materialization,countOperations,growthGrant,
+export async function executeC2Timed(session,{maxTimeMs,materialization=4096,countOperations=false,growthGrant}={}){
+  const run=await executePC3S4Timed(session,{maxTimeMs,materialization,countOperations,growthGrant,
     pc4Profile:"role-forms-v1",clockProfile:"steady_clock/microseconds",s6bProfile:"exceptions-output-text"});
+  if(typeof run.diagnostic==="string")return run;
+  try{
+    if(run.diagnostic!==null||!Array.isArray(run.attemptedTrace))throw Error("INVALID_EXECUTION_RECEIPT");
+    validateSessionPublication(run.session,null,run);
+    return run;
+  }catch{return refused(session,"INVALID_EXECUTION_RECEIPT");}
 }
