@@ -1466,9 +1466,9 @@ function checkNumericTag(value, tag) {
       (tag!=="unsigned" || value>=0)) return;
   reject("NUMERIC_METADATA_REQUIRED");
 }
-function rawNumericInput(text) {
+function rawNumericInput(text, maxNodes = text.length) {
   const marker=Symbol("numeric-token");
-  const {value:parsed}=parseJSONSource(text,{maxNodes:text.length,reviver:(_key,value,context)=>{
+  const {value:parsed}=parseJSONSource(text,{maxNodes,reviver:(_key,value,context)=>{
     if (typeof value!=="number") return value;
     if (!context?.source) reject("NUMERIC_RAW_CONTEXT_REQUIRED");
     const token=context.source;
@@ -1667,18 +1667,33 @@ function primitiveS3(tx,frameId,name) {
   }
   reject("UNKNOWN_CONTROLLER");
 }
-export function createPC3S3Session(source,{registry={},rawSource=false,rawRegistry={}}={}){
-  const input=rawSource?rawNumericInput(source):parsedNumericInput(source);
+export function createPC3S3Session(source,{registry={},rawSource=false,rawRegistry={},sourceMaxNodes,modelState}={}){
+  if(modelState!==undefined&&(rawSource||source!==null))reject("INVALID_SOURCE_MODEL");
+  const input=modelState===undefined?(rawSource?rawNumericInput(source,sourceMaxNodes):parsedNumericInput(source)):null;
   const entries=registry instanceof Map?[...registry]:Object.entries(registry);
   const typed=new Map(entries.map(([k,v])=>[k,parsedNumericInput(v)]));
   for(const [k,v] of Object.entries(rawRegistry))typed.set(k,rawNumericInput(v));
-  const session=createPC2A1Session(input.value,{registry:new Map([...typed].map(([k,v])=>[k,v.value]))});
+  const state=modelState??subjectivateNaturalJSON(input.value).state;
+  const session=sessionFromState(state,new Map([...typed].map(([k,v])=>[k,v.value])));
   session.numericTags=new Map();
   session.registryTags=new Map([...typed].map(([k,v])=>[k,[...v.tags]]));
-  walkNumeric(session.state,session.sourceRoot,(id,value,path)=>{
+  if(input)walkNumeric(session.state,session.sourceRoot,(id,value,path)=>{
     const tag=input.tags.get(JSON.stringify(path));checkNumericTag(value,tag);session.numericTags.set(id,tag);
   });
+  else for(const [id,node] of state.mo.nodes)if(node.kind==="number")session.numericTags.set(id,defaultNumericTag(node.payload));
   return session;
+}
+
+// R0 edits keep the existing occurrence identities. Numeric M follows live N,
+// not JSON paths; only new or changed parsed numeric payloads get default tags.
+export function reconcilePC3NumericState(session,state){
+  const numericTags=new Map();
+  for(const [id,node] of state.mo.nodes)if(node.kind==="number"){
+    const old=session.state.mo.nodes.get(id);
+    const tag=old?.kind==="number"&&old.payload===node.payload?session.numericTags.get(id):defaultNumericTag(node.payload);
+    checkNumericTag(node.payload,tag);numericTags.set(id,tag);
+  }
+  return {...session,state,numericTags};
 }
 
 function primitiveConditional(tx, frameId, name) {
@@ -2352,13 +2367,17 @@ function executeSlot(tx, frameId, slot) {
 }
 
 export function createPC2A1Session(source, { registry = {} } = {}) {
-  const program = subjectivateNaturalJSON(source);
+  return sessionFromState(subjectivateNaturalJSON(source).state,registry);
+}
+
+function sessionFromState(state,registry) {
+  validateE1State(state);
   const registryMap = registry instanceof Map
     ? new Map([...registry.entries()].map(([key, value]) => [key, cloneJSON(value)]))
     : new Map(sortedObjectEntries(registry).map(([key, value]) => [key, cloneJSON(value)]));
   const session = {
-    state: program.state,
-    sourceRoot: endpointCopy(program.sourceRoot),
+    state,
+    sourceRoot: canonicalSourceRootFromState(state),
     registry: registryMap,
     namespace: new Map(),
     allocator: { N: 1, P: 1, F: 1 },

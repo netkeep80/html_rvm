@@ -1,47 +1,44 @@
-import { executePC2A2, snapshotPC2A1Session, createPC3S3Session, executePC3S4DeadlineCore } from "../research/pc2/a1-contextual-json.mjs";
+import { snapshotPC2A1Session, createPC3S3Session, reconcilePC3NumericState } from "../research/pc2/a1-contextual-json.mjs";
+import { executeC2Timed } from "../research/pc3-s5c1/deadline.mjs";
 import { cloneStrictJSON, parseJSONSource, sourceRanges } from "../src/strict-json.js";
 import { N,P,Role,createMOState,executeMO,executeMOAtomically,sameEndpoint } from "../src/mo-core.js";
-import { subjectivateNaturalJSON, objectivateNaturalJSON, stepNaturalJSON, reflectiveReplaceRole, instantiateNaturalEntity } from "../research/pc1/j1-natural-json.mjs";
+import { objectivateNaturalJSON } from "../research/pc1/j1-natural-json.mjs";
 import { serializeE1State,deserializeE1State,createE1State,validateE1State } from "../research/pc1/e1-witness.mjs";
 import {locateVPath,projectionOccurrences} from "./mo-projection-sync.js";
 import {createWorkingSession} from "../src/working-session.js";
-import {MemoryDocumentProvider} from "../src/memory-document-provider.js";
 
-export const examples = {
-  ordinary: '{"a":1,"$rel":"rmvm/version"}',
-  version: '{\n  "$rel/rmvm_version" : "rmvm/version",\n  "$rel/meta" : "json/meta"\n}\n',
-  where: '{\n   "$obj" : [ null, 2, false, "4", {} ],\n   "$rel" : "where",\n   "$sub" : {\n      "$obj" : {"$ref":"$obj"},\n      "$rel" : "is_string"\n   }\n}\n'
+// Authored C2 examples, never lowered from an old dialect at runtime.
+export const examples={
+ ordinary:'{"a":1,"$rel":1}',
+ where:JSON.stringify({$obj:[null,2,false,"4",{}],$rel:"where",$sub:{$objref:"$obj",$rel:"is_string"}},null,2)
 };
-for (let mask = 0; mask < 8; mask++) {
-  const v = {a:1};
-  if(mask & 4) v.$obj="O";
-  if(mask & 2) v.$rel="rmvm/version";
-  if(mask & 1) v.$sub="S";
-  examples["ORS "+mask.toString(2).padStart(3,"0")]=JSON.stringify(v,null,2);
+for(let mask=0;mask<8;mask++){
+ const v={a:1};
+ if(mask&4)v.$obj="O";
+ if(mask&2)v.$rel=7;
+ if(mask&1)v.$sub="S";
+ examples["ORS "+mask.toString(2).padStart(3,"0")]=JSON.stringify(v,null,2);
 }
-
 examples.reflective=examples.where;
 const ref=address=>({$ref:address});
-const filterSource={filter:{$obj:[null,2,false,"4",{}],$rel:"where",$sub:{$obj:ref("$obj"),$rel:"is_string"}},patch:{$obj:"is_null",$rel:"=",$sub:ref("$ent/filter/$sub/$rel")},$rel:["$ent/filter","$ent/patch","$ent/filter"]};
-const pc2Examples={
- "PC2 filter / patch / filter":filterSource,
- "PC2 explicit references":{...filterSource,$rel:filterSource.$rel.map(ref)},
- "PC2 PrepareFullReport fragment":{$rel:[{$obj:ref("#/eq_entity_name"),$rel:"="},{$obj:null,$rel:"="},{$obj:["$$obj/FileName","$$obj/param11/meas_count"],$rel:"foreachobj",$sub:[{"$rel/func":{"$rel/$obj":{$obj:ref("$obj"),$rel:"="},"$rel/$rel":{$obj:ref("#/eq_entity_name"),$rel:"="}}},"$rel/func"]}]},
- "PC2 VIEW":{model:{$obj:42,$rel:"="},$rel:{$obj:ref("$ent/model"),$rel:"VIEW",$sub:ref("$rel/out")}},
- "PC2 rollback":{$obj:[{x:1},{x:2}],$rel:"foreachobj",$sub:{$obj:9,$rel:"=",$sub:ref("$obj/x")}}
+const filterSource={filter:{$obj:[null,2,false,"4",{}],$rel:"where",$sub:{$objref:"$obj",$rel:"is_string"}},patch:{$obj:"is_null",$rel:"=",$subref:"$ent/filter/$sub/$rel"},$rel:["$ent/filter","$ent/patch","$ent/filter"]};
+const c2Examples={
+ "C2 filter / patch / filter":filterSource,
+ "C2 explicit references":{...filterSource,$rel:filterSource.$rel.map(ref)},
+ "C2 PrepareFullReport fragment":{$rel:[{$objref:"#/eq_entity_name",$rel:"="},{$obj:null,$rel:"="},{$obj:["$$obj/FileName","$$obj/param11/meas_count"],$rel:"foreachobj",$sub:[{"$rel/func":{"$rel/$obj":{$objref:"$obj",$rel:"="},"$rel/$rel":{$objref:"#/eq_entity_name",$rel:"="}}},"$rel/func"]}]},
+ "C2 VIEW":{model:{$obj:42,$rel:"="},$rel:{$objref:"$ent/model",$rel:"VIEW",$subref:"$rel/out"}},
+ "C2 rollback":{$obj:[{x:1},{x:2}],$rel:"foreachobj",$sub:{$obj:9,$rel:"=",$subref:"$obj/x"}},
+ "C2 roles":{A:7,k:"=",$objref:"$ent/A",$relref:"$ent/k",$subref:"$rel/out"},
+ "C2 caller":{body:11,$rel:[{body:22,$relref:"$ent/body"}]},
+ "C2 child":{body:11,$rel:[{body:22,$rel:"$ent/body"}]},
+ "C2 literal":{A:7,$obj:ref("$ent/A"),$rel:"="},
+ "C2 conflict":{$obj:null,$objref:null,$rel:null,$relref:null,$sub:null,$subref:null}
 };
-for(const controller of ["=","ALIAS"])pc2Examples["PC2 "+(controller==="="?"COPY":"ALIAS")]={a:{x:1},b:{x:2},$rel:[{$obj:ref("$ent/a"),$rel:controller,$sub:ref("$ent/b")},{$obj:9,$rel:"=",$sub:ref("$ent/a/x")},{"$rel/result":{$obj:ref("$ent/b"),$rel:"="}}]};
-for(const [name,value] of Object.entries(pc2Examples))examples[name]=JSON.stringify(value,null,2);
-export function exampleExecution(name){return {profile:Object.hasOwn(pc2Examples,name)?"PC2":"J1",registry:name==="PC2 PrepareFullReport fragment"?{"#":{eq_entity_name:"="}}:{}}}
-function initialPC2(program,registry){
- const sourceRoot=program.state.mo.roots[0];
- const anchor=program.state.mo.relations.get("j1:source-root");
- if(!sourceRoot||!anchor?.bound||anchor.target?.sort!==sourceRoot.sort||anchor.target?.id!==sourceRoot.id)throw Error("SOURCE_ROOT_INCOHERENT");
- return {state:program.state,sourceRoot,registry:new Map(Object.entries(cloneStrictJSON(registry))),namespace:new Map(),allocator:{N:1,P:1,F:1},host:{nextEntity:1}};
-}
-// A manual edit is a transaction over the adopted PC2 session, not just E1.
- // The cached root duplets are host bindings; their descendants remain editable.
-function validatePC2Publication(session,previous=null){
+for(const controller of ["=","ALIAS"])c2Examples["C2 "+(controller==="="?"COPY":"ALIAS")]={a:{x:1},b:{x:2},$rel:[{$objref:"$ent/a",$rel:controller,$subref:"$ent/b"},{$obj:9,$rel:"=",$subref:"$ent/a/x"},{"$rel/result":{$objref:"$ent/b",$rel:"="}}]};
+for(const [name,value] of Object.entries(c2Examples))examples[name]=JSON.stringify(value,null,2);
+export function exampleExecution(name){return {registry:name==="C2 PrepareFullReport fragment"?{"#":{eq_entity_name:"="}}:{}}}
+// A manual edit preserves host namespace bindings. Their descendants remain editable.
+function validateSessionPublication(session,previous=null){
  const {state,sourceRoot,registry,namespace}=session;
  const mo=state.mo,anchor=mo.relations.get("j1:source-root");
  if(!mo.roots[0]||!anchor?.bound||!sameEndpoint(anchor.target,mo.roots[0])||!sameEndpoint(sourceRoot,mo.roots[0]))throw Error("SOURCE_ROOT_INCOHERENT");
@@ -54,40 +51,13 @@ function validatePC2Publication(session,previous=null){
   }
  }
 }
-function pc2Metrics(program,text,run,ms){
+function executionMetrics(program,text,run,ms){
  const state=run.session.state;
  return {sourceBytes:text===null?null:new TextEncoder().encode(JSON.stringify(JSON.parse(text))).length,
  before:{N:program.state.mo.nodes.size,P:program.state.mo.relations.size,frames:program.state.frames.size},
  after:{N:state.mo.nodes.size,P:state.mo.relations.size,frames:state.frames.size},
  committedEvents:run.committedTrace.length,attemptedEvents:run.attemptedTrace.length,
  recordedMOActions:run.committedTrace.reduce((n,e)=>n+(e.actions?.length??(e.action?1:0)),0),elapsedMs:ms};
-}
-export function comparePC2Examples(){
- return ["PC2 explicit references","PC2 filter / patch / filter"].map(name=>{
-  const s=createUnifiedSession(examples[name]);const run=s.runPC2();
-  return {name,result:run?.result??null,diagnostic:s.diagnostic,metrics:run?.metrics??null,
-   filters:run?.trace.filter(e=>e.op==="iterator-exit").map(e=>e.result)??[]};
- });
-}
-// Fixed research examples: no source/editor/session adoption, no hidden lowering.
-export function comparePC4Examples(){
- const wrap=a=>({$ref:a}),literal={A:7,$obj:wrap("$ent/A"),$rel:"="};
- const examples=[
-  ["B39","all roles",{A:7,k:"=",$obj:wrap("$ent/A"),$rel:wrap("$ent/k"),$sub:wrap("$rel/out")},{A:7,k:"=",$objref:"$ent/A",$relref:"$ent/k",$subref:"$rel/out"}],
-  ["B01","caller",{body:11,$rel:[{body:22,$rel:wrap("$ent/body")}]},{body:11,$rel:[{body:22,$relref:"$ent/body"}]}],
-  ["B02","child",{body:11,$rel:[{body:22,$rel:"$ent/body"}]},{body:11,$rel:[{body:22,$rel:"$ent/body"}]}],
-  ["B40","literal descriptor",literal,literal],
-  ["B20","conflict",{$obj:null,$objref:null,$rel:null,$relref:null,$sub:null,$subref:null},{$obj:null,$objref:null,$rel:null,$relref:null,$sub:null,$subref:null}]
- ];
- function run(source,c2){
-  const input=createPC3S3Session(source),before=snapshotPC2A1Session(input);
-  const out=executePC3S4DeadlineCore(input,c2?{pc4Profile:"role-forms-v1"}:{});
-  if(snapshotPC2A1Session(input)!==before||out.diagnostic&&(out.session!==input||out.committedTrace.length))throw Error("PC4_EXAMPLE_ATOMICITY");
-  return {profile:c2?"C2 role-forms-v1":"C0 PC3 default (current core)",source,
-   sourceBytes:new TextEncoder().encode(JSON.stringify(source)).length,result:out.result,diagnostic:out.diagnostic,
-   committedEvents:out.committedTrace.length,attemptedEvents:out.attemptedTrace.length};
- }
- return examples.map(([id,meaning,a,b])=>({id,meaning,C0:run(a,false),C2:run(b,true)}));
 }
 examples.ent_abc=null;
 examples["sharing + cycles"]=null;
@@ -135,19 +105,6 @@ export function incomingAttachments(program,identity){
  for(const [id,r] of program.state.mo.relations)for(const [side,e] of [["B",r.owner],["E",r.target]])if(e?.sort===identity.sort&&e.id===identity.id)out.push({identity:P(id),side});
  return out;
 }
-// Compare actual persistent states at adjacent semantic boundaries, for observation only.
-export function executionStepView(run,index){
- const snap=run.snapshots[index];if(!snap)throw Error("Invalid step");
- const before=index?run.snapshots[index-1].program:run.sourceProgram;
- const changed=[];
- for(const sort of ["N","P"]){
-  const a=sort==="N"?before.state.mo.nodes:before.state.mo.relations,b=sort==="N"?snap.program.state.mo.nodes:snap.program.state.mo.relations;
-  for(const id of new Set([...a.keys(),...b.keys()]))if(JSON.stringify(a.get(id))!==JSON.stringify(b.get(id)))changed.push({sort,id,kind:!a.has(id)?"born":!b.has(id)?"dead":"changed"});
- }
- const event=snap.event,frame=snap.program.state.frames.get(event.frame);
- const outputSlot=frame?.roles[event.outputRole],resultEndpoint=snap.program.state.mo.relations.get(outputSlot)?.target??null;
- return {program:snap.program,event,trace:snap.trace,changed,outputSlot,resultEndpoint};
-}
 export function createImportCoordinator(){
  let generation=0;
  return {cancel(){generation++},async request(read,commit,onError){
@@ -156,15 +113,17 @@ export function createImportCoordinator(){
   catch(e){if(token!==generation)return "STALE";onError(e);return "REJECT"}
  }};
 }
-function parseSource(text){if(typeof text!=="string")throw Error("No Natural JSON source");const value=cloneStrictJSON(parseJSONSource(text).value);return subjectivateNaturalJSON(value)}
+function parseSource(text,registry){if(typeof text!=="string")throw Error("No Natural JSON source");return createPC3S3Session(text,{registry,rawSource:true,sourceMaxNodes:100000})}
 // Reader only: materialize an independent value; never acquire a writer.
 export async function readDocumentDraft(reader,snapshot,documentId){
  const working=await createWorkingSession(reader,snapshot,[documentId]);
  return JSON.stringify(working.exportDocument(documentId),null,2);
 }
 export async function readLocalJSON(text){
- const reader=new MemoryDocumentProvider({source:cloneStrictJSON(parseJSONSource(text).value)});
- return readDocumentDraft(reader,await reader.openSnapshot(),"source");
+ // A local file is already a detached raw string. Do not stringify it:
+ // numeric lexical classes would be lost before the explicit Apply.
+ cloneStrictJSON(parseJSONSource(text).value);
+ return text;
 }
 // Pure display projection: relation identities are never merged or recursively expanded.
 const displayKey=e=>e.sort+":"+e.id;
@@ -223,72 +182,77 @@ export function networkPresentation(program,{applied=null,roles={},sourceControl
  rest.forEach((e,i)=>positions.set(displayKey(e),{x:treeLayout?76+i%cols*160:95+i%cols*180,y:baseY+Math.floor(i/cols)*76}));
  return {records:shown,positions,total:records.length,treeLayout};
 }
-export function createUnifiedSession(text = examples.where,{model=null,registry={}}={}) {
- let applied=model??parseSource(text),appliedText=model?null:text,draft=appliedText;
- let branch=null,attempt=null,tentative=[],diagnostic=null,inspection=null,projectionDiagnostic=model?"MATHEMATICAL_EXAMPLE":null;
+export function createUnifiedSession(text=examples.where,{model=null,registry={}}={}){
+ const initialRegistry=cloneStrictJSON(registry);
+ let applied=model??parseSource(text,initialRegistry),appliedText=model?null:text,draft=appliedText;
+ let branch=null,attempt=null,diagnostic=null,projectionDiagnostic=model?"MATHEMATICAL_EXAMPLE":null;
  let edits=[],runs=[],history=[],lastReject=null,projectionPartial=!!model;
- let pc2=null;const initialRegistry=cloneStrictJSON(registry);
  const layout=new Map();
- function reset(){attempt?.return();attempt=null;tentative=[];branch=null;diagnostic=null;inspection=null;lastReject=null}
+ function reset(){
+  // Worker owns a private attempt; Reset invalidates publication. Do not
+  // start another worker until this one settles or reaches its watchdog.
+  if(attempt)attempt.cancelled=true;
+  branch=null;diagnostic=null;lastReject=null;
+ }
  function guard(){if(attempt||draft!==appliedText)throw Error("Stop or apply first")}
- function rejectAttempt(kind,detail){diagnostic=detail;lastReject={kind,diagnostic:detail};}
- function fresh(sort){let i=1;while(applied.state.mo.used[sort].has("studio:"+sort+":"+i))i++;return "studio:"+sort+":"+i;}
+ function rejectAttempt(kind,detail){diagnostic=detail;lastReject={kind,diagnostic:detail}}
+ function fresh(sort){let i=1;while(applied.state.mo.used[sort].has("studio:"+sort+":"+i))i++;return "studio:"+sort+":"+i}
+ function publish(program,replacement=false){
+  const next=replacement?program:applied.numericTags?reconcilePC3NumericState(applied,program.state):program;
+  if(next.numericTags)validateSessionPublication(next,replacement?null:applied);
+  let projection=null,error=null;
+  try{projection=JSON.stringify(objectivateNaturalJSON(next),null,2)}catch(e){error=e.diagnostic??e.message}
+  reset();applied=next;draft=appliedText=projection;projectionDiagnostic=error;projectionPartial=true;
+ }
  function semanticActions(actions){
   guard();if(!Array.isArray(actions)||!actions.length)throw Error("Nonempty action array required");
   if(actions.some(a=>a.id==="j1:source-root"||a.op==="setRoots"))throw Error("Source root anchor and root set are reserved");
   const t=executeMOAtomically(applied.state.mo,actions);
   if(t.outcome.status!=="OK"){rejectAttempt("edit",t.outcome.diagnostic);return t}
   const state={...applied.state,mo:t.state};
-  try{validateE1State(state);publish({...applied,state})}catch(e){rejectAttempt("edit",e.diagnostic??e.message);return {state:applied.state.mo,outcome:{status:"REJECT",diagnostic,semanticChange:false},trace:[]}}
+  try{validateE1State(state);publish({state})}catch(e){rejectAttempt("edit",e.diagnostic??e.message);return {state:applied.state.mo,outcome:{status:"REJECT",diagnostic,semanticChange:false},trace:[]}}
   const edit={kind:"edit",actions,outcome:t.outcome,trace:t.trace};edits.push(edit);history.push(edit);return t;
  }
- function publish(program,adopted=undefined){let projection=null,error=null;
-  const nextPC2=adopted===undefined?(pc2?{...pc2,state:program.state}:null):adopted;
-  if(nextPC2)validatePC2Publication(nextPC2,adopted===undefined?pc2:null);
-  try{projection=JSON.stringify(objectivateNaturalJSON(program),null,2)}catch(e){error=e.diagnostic??e.message}
-  reset();applied=program;pc2=nextPC2;draft=appliedText=projection;projectionDiagnostic=error;projectionPartial=true;
- }
- function runPC2(){
-  guard();if(!applied.state.mo.relations.has("j1:source-root"))throw Error("Natural JSON execution unavailable for this model");
+ async function run({maxTimeMs=10000}={}){
+  guard();if(!applied.numericTags||!applied.state.mo.relations.has("j1:source-root"))throw Error("Natural JSON execution unavailable for this model");
   reset();
-  const input=pc2?{...pc2,state:applied.state}:initialPC2(applied,initialRegistry);
-  const start=performance.now(),out=executePC2A2(input,{entry:"EXEC"}),ms=performance.now()-start;
-  if(out.diagnostic!==null){rejectAttempt("run",out.diagnostic);lastReject={...lastReject,profile:"PC2",attemptedTrace:out.attemptedTrace};return null}
-  const program={state:out.session.state,sourceRoot:out.session.sourceRoot};
-  const resultEndpoint=program.state.mo.relations.get(out.resultSlot.id).target;
-  branch={mode:"PC2 EXEC",profile:"PC2",program,pc2Session:out.session,result:out.result,resultEndpoint,resultSlot:out.resultSlot,hostFrame:out.hostFrame,events:[],snapshots:[],trace:out.committedTrace,sourceProgram:applied,sourceText:appliedText,metrics:pc2Metrics(applied,appliedText,out,ms)};
-  runs.push(branch);history.push({kind:"run",run:branch});return branch;
+  const input=applied,sourceText=appliedText,token={cancelled:false};
+  attempt=token;
+  try{
+   const start=performance.now(),out=await executeC2Timed(input,{maxTimeMs}),ms=performance.now()-start;
+   if(token.cancelled)return null;
+   if(out.diagnostic!==null){rejectAttempt("run",out.diagnostic);lastReject={...lastReject,attemptedTrace:out.attemptedTrace};return null}
+   const program=out.session;
+   const resultEndpoint=program.state.mo.relations.get(out.resultSlot.id).target;
+   branch={mode:"C2 EXEC",program,result:out.result,resultEndpoint,resultSlot:out.resultSlot,hostFrame:out.hostFrame,trace:out.committedTrace,sourceProgram:input,sourceText,metrics:executionMetrics(input,sourceText,out,ms)};
+   runs.push(branch);history.push({kind:"run",run:branch});return branch;
+  }finally{attempt=null}
  }
- function adoptPC2(){
-  guard();if(branch?.profile!=="PC2")throw Error("No committed PC2 branch");
-  const next=branch;publish(next.program,next.pc2Session);return applied;
- }
- function step(env){
-  if(!attempt){guard();if(appliedText===null||!applied.state.mo.relations.has("j1:source-root"))throw Error("Natural JSON execution unavailable for this model");
-   branch=null;inspection=null;diagnostic=null;lastReject=null;tentative=[];attempt=stepNaturalJSON(applied,cloneStrictJSON(env))}
-  try{const n=attempt.next();if(!n.done){tentative.push(n.value);return false}
-   attempt=null;const snapshots=tentative;tentative=[];
-   if(n.value.mode==="REJECT"){rejectAttempt("run",n.value.diagnostic);branch=null}
-   else{branch={...n.value,snapshots,sourceProgram:applied,sourceText:appliedText};runs.push(branch);history.push({kind:"run",run:branch})}
-   return true
-  }catch(e){reset();diagnostic=e.message;throw e}
+ function adopt(){guard();if(branch?.mode!=="C2 EXEC")throw Error("No committed C2 branch");publish(branch.program,true);return applied}
+ function data(){
+  guard();const result=objectivateNaturalJSON(applied);
+  reset();branch={mode:"DATA",program:applied,result,resultEndpoint:applied.state.mo.roots[0],trace:[],sourceProgram:applied,sourceText:appliedText};return branch;
  }
  return {
   layout,get draft(){return draft},get appliedText(){return appliedText},get dirty(){return draft!==appliedText},get projectionPartial(){return projectionPartial},
   get applied(){return applied},get branch(){return branch},get running(){return attempt!==null},
-  get tentative(){return tentative.slice()},get diagnostic(){return diagnostic},get projectionDiagnostic(){return projectionDiagnostic},
-  get inspection(){return inspection},get edits(){return edits.slice()},get runs(){return runs.slice()},get history(){return history.slice()},get lastReject(){return lastReject},
-  get executable(){return appliedText!==null&&applied.state.mo.relations.has("j1:source-root")},
-  get pc2Executable(){return applied.state.mo.relations.has("j1:source-root")},
-  get pc2Snapshot(){return pc2?snapshotPC2A1Session(pc2):null},
-  runPC2,adoptPC2,
-  get visible(){return tentative.at(-1)?.program??branch?.program??inspection?.program??applied},
+  get diagnostic(){return diagnostic},get projectionDiagnostic(){return projectionDiagnostic},
+  get edits(){return edits.slice()},get runs(){return runs.slice()},get history(){return history.slice()},get lastReject(){return lastReject},
+  get executable(){return !!applied.numericTags&&applied.state.mo.relations.has("j1:source-root")},
+  get sessionSnapshot(){return applied.numericTags?snapshotPC2A1Session(applied):null},
+  get visible(){return branch?.program??applied},
+  run,adopt,data,reset,
   edit(text){if(attempt)throw Error("Stop execution before editing");draft=text},
-  apply(){if(attempt)throw Error("Stop execution before Apply");try{const next=parseSource(draft);reset();pc2=null;applied=next;appliedText=draft;projectionDiagnostic=null;projectionPartial=false;layout.clear();edits=[];runs=[];history=[];return true}catch(e){diagnostic=e.message;return false}},
+  apply(){if(attempt)throw Error("Stop execution before Apply");try{const next=parseSource(draft,initialRegistry);reset();applied=next;appliedText=draft;projectionDiagnostic=null;projectionPartial=false;layout.clear();edits=[];runs=[];history=[];return true}catch(e){diagnostic=e.message;return false}},
   discard(){if(attempt)throw Error("Stop execution before discarding draft");draft=appliedText;diagnostic=null},
-  reset,step,run(env){while(!step(env)){}return branch},
-  inspect(){guard();if(!this.executable)throw Error("No Natural JSON context");inspection=instantiateNaturalEntity(applied);branch=null;diagnostic=null;return inspection},
-  reflect(path,role,value){guard();const edited=reflectiveReplaceRole(applied,path,role,value);try{publish(edited.program)}catch(e){rejectAttempt("edit",e.diagnostic??e.message);throw e}const edit={kind:"Q",trace:edited.trace,identity:edited.sourceSlot};edits.push(edit);history.push(edit);return edited},
+  reflect(path,role,value){
+   guard();if(role!=="R"||typeof value!=="string")throw Error("Reflect requires a local string controller");
+   const v=locateVPath(applied.state.mo,undefined,[...path,"$rel"]);
+   if(!v.ok||!v.relation||applied.state.mo.nodes.get(v.node.id)?.kind!=="string")throw Error("ROLE_NOT_EXPLICIT");
+   const id=fresh("N"),t=semanticActions([{op:"createNode",id,kind:"string",payload:value},{op:"rebindRelation",id:v.relation.id,target:N(id)}]);
+   if(t.outcome.status!=="OK")throw Error(t.outcome.diagnostic);
+   return {program:applied,sourceSlot:v.relation,trace:t.trace};
+  },
   endpoint(id,side,target){
    if(side!=="B"&&side!=="E")throw Error("Invalid endpoint side");
    return semanticActions([side==="B"?{op:"moveRelation",id,owner:target}:{op:"rebindRelation",id,target}]);
@@ -302,7 +266,9 @@ export function createUnifiedSession(text = examples.where,{model=null,registry=
   atomic(actions){return semanticActions(actions)},
   stageDocument(text){guard();draft=text;return true},
   exportSource(){if(appliedText===null)throw Error("Natural JSON projection unavailable");return appliedText},
-  importExact(text){guard();try{const state=deserializeE1State(text);pc2=null;publish({state});layout.clear();edits=[];runs=[];history=[];return true}catch(e){diagnostic=e.message;return false}},
+  // E1 is a model-only exchange, not a full W snapshot. A newly imported
+  // model starts a new session and infers default M from canonical payloads.
+  importExact(text){guard();try{const state=deserializeE1State(text),next=state.mo.relations.has("j1:source-root")?createPC3S3Session(null,{registry:initialRegistry,modelState:state}):{state};publish(next,true);layout.clear();edits=[];runs=[];history=[];return true}catch(e){diagnostic=e.message;return false}},
   lossless(){return serializeE1State(applied.state)}
  };
 }
