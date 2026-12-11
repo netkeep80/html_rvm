@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {Worker} from "node:worker_threads";
-import {createUnifiedSession,examples,mathematicalExample,sourceRanges,sourceIdentityAt,rangesForIdentity,readDocumentDraft,readLocalJSON,networkPresentation,sourceOccurrenceInfo,occurrenceIdentity,incomingAttachments,createImportCoordinator} from "../site/unified-session.js";
+import {MemoryDocumentProvider} from "../src/memory-document-provider.js";
+import {portError} from "../src/document-port-error.js";
+import {openDocumentSession,createUnifiedSession,examples,mathematicalExample,sourceRanges,sourceIdentityAt,rangesForIdentity,readDocumentDraft,readLocalJSON,networkPresentation,sourceOccurrenceInfo,occurrenceIdentity,incomingAttachments,createImportCoordinator} from "../site/unified-session.js";
 import {stepNaturalJSON,executeNaturalJSON,subjectivateNaturalJSON,inspectNaturalEntity} from "../research/pc1/j1-natural-json.mjs";
 import {serializeE1State,deserializeE1State,frameRoleSlot} from "../research/pc1/e1-witness.mjs";
 const env={version:"01.77",meta:{engine:"test"}};
@@ -367,4 +369,91 @@ test("I1-D02 Adopt rechecks E1, M, root, namespace and result before replacing a
   assert.deepEqual(s.history,history,name);assert.deepEqual(s.runs,runs,name);
  }
  const good=await s.run();s.adopt();assert.equal(s.applied,good.program);
+});
+
+test("I2-A01 snapshot materialization and C2 logical pointer resolution",async()=>{
+ const p=new MemoryDocumentProvider({code:{$objref:"input/a~1b/~0x/0",$rel:"="},data:{"a/b":{"~x":[42]}}});
+ const snapshot=await p.openSnapshot(),reads=[];
+ const reader={read:async(...args)=>{reads.push(args);return p.read(...args)}};
+ const s=await openDocumentSession(reader,snapshot,{source:"code",bindings:{input:"data"},readableDocumentIds:["code","data"],entry:"EXEC"});
+ assert.deepEqual(reads,[[snapshot,"code"],[snapshot,"data"]]);
+ assert.equal((await s.run()).result,42);s.adopt();
+ assert.equal(reads.length,2);
+ assert.deepEqual(await p.read(snapshot,"data"),{"a/b":{"~x":[42]}});
+});
+test("I2-A02 explicit read admission precedes every read; null differs from missing",async()=>{
+ const p=new MemoryDocumentProvider({code:{$objref:"input",$rel:"="},data:null,secret:42});
+ const snapshot=await p.openSnapshot(),reads=[];
+ const reader={read:async(...args)=>{reads.push(args);return p.read(...args)}};
+ const selection={source:"code",bindings:{input:"data"},readableDocumentIds:["code","data"],entry:"EXEC"};
+ const code=x=>e=>e?.code===x;
+ for(const id of ["secret","unknown"]){
+  await assert.rejects(openDocumentSession(reader,snapshot,{...selection,bindings:{input:id}}),code("ACCESS_DENIED"));
+  assert.equal(reads.length,0);
+ }
+ await assert.rejects(openDocumentSession(reader,snapshot,{...selection,bindings:{input:"code"}}),code("INVALID_REFERENCE"));
+ assert.equal(reads.length,0);
+ await assert.rejects(openDocumentSession(reader,{},selection),code("INVALID_REFERENCE"));
+ const foreign=await new MemoryDocumentProvider({}).openSnapshot();
+ await assert.rejects(openDocumentSession(reader,foreign,selection),code("INVALID_REFERENCE"));
+ await assert.rejects(p.openSnapshot("old"),code("SNAPSHOT_UNAVAILABLE"));
+ await assert.rejects(openDocumentSession(reader,snapshot,{...selection,bindings:{input:"unknown"},readableDocumentIds:["code","unknown"]}),code("NOT_FOUND"));
+ const s=await openDocumentSession(reader,snapshot,selection);
+ assert.equal((await s.run()).result,null);
+});
+test("I2-A03 DATA is not EXEC and ungranted globals never read provider",async()=>{
+ const p=new MemoryDocumentProvider({code:{$objref:"secret",$rel:"="},secret:42});
+ const snapshot=await p.openSnapshot(),reads=[];let writes=0;
+ const reader={read:async(...args)=>{reads.push(args);return p.read(...args)},commit(){writes++;throw Error("unexpected writer")}};
+ const selection={source:"code",readableDocumentIds:["code"]};
+ const data=await openDocumentSession(reader,snapshot,selection);
+ assert.deepEqual(data.data().result,{$objref:"secret",$rel:"="});
+ assert.equal(data.executable,false);assert.equal(await data.run(),null);assert.equal(data.lastReject.diagnostic,"ACCESS_DENIED");
+ data.edit('{"$obj":7,"$rel":"="}');assert.equal(data.apply(),true);assert.equal(await data.run(),null);
+ const exec=await openDocumentSession(reader,snapshot,{...selection,entry:"EXEC"});
+ const before=exec.sessionSnapshot;
+ assert.equal(await exec.run(),null);assert.equal(exec.lastReject.diagnostic,"GLOBAL_NOT_FOUND");assert.equal(exec.sessionSnapshot,before);
+ assert.deepEqual(reads,[[snapshot,"code"],[snapshot,"code"]]);assert.equal(writes,0);
+});
+test("I2-A04 actual worker transfer does not transfer snapshot authority",async()=>{
+ const p=new MemoryDocumentProvider({code:{$obj:7,$rel:"="}}),snapshot=await p.openSnapshot();
+ const source='import {parentPort,workerData} from "node:worker_threads";parentPort.postMessage(workerData)';
+ const clone=await new Promise((resolve,reject)=>{
+  const w=new Worker(new URL("data:text/javascript,"+encodeURIComponent(source)),{workerData:snapshot});
+  w.once("message",resolve);w.once("error",reject);
+ });
+ await assert.rejects(p.read(clone,"code"),e=>e.code==="INVALID_REFERENCE");
+ const s=await openDocumentSession(p,snapshot,{source:"code",readableDocumentIds:["code"],entry:"EXEC"});
+ assert.equal((await s.run()).result,7);
+});
+test("I2-A05 strict provider value admission and error redaction",async()=>{
+ const cycle={};cycle.self=cycle;
+ for(const value of [NaN,Infinity,undefined,1n,()=>0,cycle]){
+  await assert.rejects(openDocumentSession({async read(){return value}}, {},{source:"d",readableDocumentIds:["d"],entry:"EXEC"}),e=>e.code==="INVALID_REFERENCE");
+ }
+ await assert.rejects(openDocumentSession({async read(){throw portError("INTEGRITY_FAILURE","secret payload")}}, {},{source:"d",readableDocumentIds:["d"]}),e=>e.code==="INTEGRITY_FAILURE"&&!e.message.includes("secret"));
+});
+test("I2-A06 actual C2 mutation, adoption and snapshot isolation",async()=>{
+ const code=JSON.parse(examples["C2 filter / patch / filter"]);
+ const p=new MemoryDocumentProvider({code}),snapshot=await p.openSnapshot();
+ const selection={source:"code",readableDocumentIds:["code"],entry:"EXEC"};
+ const a=await openDocumentSession(p,snapshot,selection),b=await openDocumentSession(p,snapshot,selection);
+ const before=b.sessionSnapshot;
+ const first=await a.run();assert.deepEqual(first.result,[null]);a.adopt();
+ assert.equal(a.applied,first.program);assert.equal(JSON.parse(a.appliedText).filter.$sub.$rel,"is_null");
+ assert.equal(b.sessionSnapshot,before);assert.deepEqual(await p.read(snapshot,"code"),code);
+ const second=await a.run();assert.deepEqual(second.trace.filter(e=>e.op==="iterator-exit").map(e=>e.result),[[null],[null]]);
+ a.reset();const state=a.sessionSnapshot;
+ assert.equal(await a.run({maxTimeMs:1}),null);assert.equal(a.sessionSnapshot,state);
+ assert.equal(a.lastReject.diagnostic,"EXECUTION_TIMEOUT");
+});
+test("I2-A07 finite actual C2 mutation stress has no provider write or reread",async()=>{
+ const code={value:0,$rel:[...Array.from({length:64},(_,i)=>({$obj:i+1,$rel:"=",$subref:"$ent/value"})),{$objref:"$ent/value",$rel:"="}]};
+ const p=new MemoryDocumentProvider({code}),snapshot=await p.openSnapshot();let writes=0,reads=0;
+ const reader={read(...args){reads++;return p.read(...args)},commit(){writes++;throw Error("unexpected writer")}};
+ const s=await openDocumentSession(reader,snapshot,{source:"code",readableDocumentIds:["code"],entry:"EXEC"});
+ const r=await s.run();assert.equal(r.result,64);
+ assert.ok(r.trace.filter(e=>e.op==="copy"&&e.status==="OK").length>=64);
+ s.adopt();assert.equal((await s.run()).result,64);assert.equal(writes,0);assert.equal(reads,1);
+ assert.deepEqual(await p.read(snapshot,"code"),code);
 });
