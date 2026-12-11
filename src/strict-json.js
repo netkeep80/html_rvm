@@ -8,14 +8,27 @@ import { portError } from "./document-port-error.js";
  * This validates provider boundaries / explicit working-state exports, not
  * individual trusted in-memory operations performed by an RVM interpreter.
  */
-export function cloneStrictJSON(value, { maxDepth = 128, maxNodes = 100_000 } = {}) {
+export function cloneStrictJSON(value, { maxDepth = 128, maxNodes = 100_000, nodeBudget, textBudget } = {}) {
+  // A trusted materializer may share the same finite budget across documents.
+  if (nodeBudget !== undefined && (!Number.isSafeInteger(nodeBudget?.remaining) || nodeBudget.remaining < 0)) {
+    throw portError("INVALID_REFERENCE", "Invalid JSON node budget");
+  }
+  if (textBudget !== undefined && (!Number.isSafeInteger(textBudget?.remaining) || textBudget.remaining < 0)) {
+    throw portError("INVALID_REFERENCE", "Invalid JSON text budget");
+  }
+  function consumeText(text) {
+    if (textBudget && (textBudget.remaining -= text.length) < 0) {
+      throw portError("RESOURCE_LIMIT", "JSON text exceeds remaining session budget");
+    }
+  }
   let visited = 0;
   const active = new WeakSet();
   function clone(node, depth) {
-    if (depth > maxDepth || ++visited > maxNodes) {
+    if (depth > maxDepth || ++visited > maxNodes || (nodeBudget && --nodeBudget.remaining < 0)) {
       throw portError("RESOURCE_LIMIT", "JSON traversal exceeds configured limits");
     }
     if (node === null || typeof node === "boolean" || typeof node === "string") {
+      if (typeof node === "string") consumeText(node);
       return node;
     }
     if (typeof node === "number") {
@@ -39,7 +52,7 @@ export function cloneStrictJSON(value, { maxDepth = 128, maxNodes = 100_000 } = 
     try {
       const keys = Reflect.ownKeys(node);
       if (isArray) {
-        if (node.length > maxNodes) {
+        if (node.length > maxNodes || (nodeBudget && node.length > nodeBudget.remaining)) {
           throw portError("RESOURCE_LIMIT", "JSON array exceeds configured size limit");
         }
         if (keys.length !== node.length + 1) {
@@ -58,6 +71,9 @@ export function cloneStrictJSON(value, { maxDepth = 128, maxNodes = 100_000 } = 
         }
         return out;
       }
+      if (nodeBudget && keys.length > nodeBudget.remaining) {
+        throw portError("RESOURCE_LIMIT", "JSON object exceeds remaining session budget");
+      }
       const out = {};
       for (const key of keys) {
         if (typeof key !== "string") {
@@ -67,6 +83,7 @@ export function cloneStrictJSON(value, { maxDepth = 128, maxNodes = 100_000 } = 
         if (!descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
           throw portError("INVALID_REFERENCE", "Non-data or non-enumerable JSON property");
         }
+        consumeText(key);
         Object.defineProperty(out, key, {
           value: clone(descriptor.value, depth + 1),
           writable: true,

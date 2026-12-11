@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {Worker} from "node:worker_threads";
-import {createUnifiedSession,examples,mathematicalExample,sourceRanges,sourceIdentityAt,rangesForIdentity,readDocumentDraft,readLocalJSON,networkPresentation,sourceOccurrenceInfo,occurrenceIdentity,incomingAttachments,createImportCoordinator} from "../site/unified-session.js";
+import {runDeadlineWorker} from "../research/pc3-s5c1/deadline.mjs";
+import {MemoryDocumentProvider} from "../src/memory-document-provider.js";
+import {portError} from "../src/document-port-error.js";
+import {openDocumentSession,createUnifiedSession,examples,mathematicalExample,sourceRanges,sourceIdentityAt,rangesForIdentity,readDocumentDraft,readLocalJSON,networkPresentation,sourceOccurrenceInfo,occurrenceIdentity,incomingAttachments,createImportCoordinator} from "../site/unified-session.js";
 import {stepNaturalJSON,executeNaturalJSON,subjectivateNaturalJSON,inspectNaturalEntity} from "../research/pc1/j1-natural-json.mjs";
 import {serializeE1State,deserializeE1State,frameRoleSlot} from "../research/pc1/e1-witness.mjs";
 const env={version:"01.77",meta:{engine:"test"}};
@@ -367,4 +370,191 @@ test("I1-D02 Adopt rechecks E1, M, root, namespace and result before replacing a
   assert.deepEqual(s.history,history,name);assert.deepEqual(s.runs,runs,name);
  }
  const good=await s.run();s.adopt();assert.equal(s.applied,good.program);
+});
+
+test("I2-A01 snapshot materialization and C2 logical pointer resolution",async()=>{
+ const p=new MemoryDocumentProvider({code:{$objref:"input/a~1b/~0x/0",$rel:"="},data:{"a/b":{"~x":[42]}}});
+ const snapshot=await p.openSnapshot(),reads=[];
+ const reader={read:async(...args)=>{reads.push(args);return p.read(...args)}};
+ const s=await openDocumentSession(reader,snapshot,{source:"code",bindings:{input:"data"},readableDocumentIds:["code","data"],entry:"EXEC"});
+ assert.deepEqual(reads,[[snapshot,"code"],[snapshot,"data"]]);
+ assert.equal((await s.run()).result,42);s.adopt();
+ assert.equal(reads.length,2);
+ assert.deepEqual(await p.read(snapshot,"data"),{"a/b":{"~x":[42]}});
+});
+test("I2-A02 explicit read admission precedes every read; null differs from missing",async()=>{
+ const p=new MemoryDocumentProvider({code:{$objref:"input",$rel:"="},data:null,secret:42});
+ const snapshot=await p.openSnapshot(),reads=[];
+ const reader={read:async(...args)=>{reads.push(args);return p.read(...args)}};
+ const selection={source:"code",bindings:{input:"data"},readableDocumentIds:["code","data"],entry:"EXEC"};
+ const code=x=>e=>e?.code===x;
+ for(const id of ["secret","unknown"]){
+  await assert.rejects(openDocumentSession(reader,snapshot,{...selection,bindings:{input:id}}),code("ACCESS_DENIED"));
+  assert.equal(reads.length,0);
+ }
+ await assert.rejects(openDocumentSession(reader,snapshot,{...selection,bindings:{input:"code"}}),code("INVALID_REFERENCE"));
+ assert.equal(reads.length,0);
+ await assert.rejects(openDocumentSession(reader,{},selection),code("INVALID_REFERENCE"));
+ const foreign=await new MemoryDocumentProvider({}).openSnapshot();
+ await assert.rejects(openDocumentSession(reader,foreign,selection),code("INVALID_REFERENCE"));
+ await assert.rejects(p.openSnapshot("old"),code("SNAPSHOT_UNAVAILABLE"));
+ await assert.rejects(openDocumentSession(reader,snapshot,{...selection,bindings:{input:"unknown"},readableDocumentIds:["code","unknown"]}),code("NOT_FOUND"));
+ const s=await openDocumentSession(reader,snapshot,selection);
+ assert.equal((await s.run()).result,null);
+});
+test("I2-A03 DATA is not EXEC and ungranted globals never read provider",async()=>{
+ const p=new MemoryDocumentProvider({code:{$objref:"secret",$rel:"="},secret:42});
+ const snapshot=await p.openSnapshot(),reads=[];let writes=0;
+ const reader={read:async(...args)=>{reads.push(args);return p.read(...args)},commit(){writes++;throw Error("unexpected writer")}};
+ const selection={source:"code",readableDocumentIds:["code"]};
+ const data=await openDocumentSession(reader,snapshot,selection);
+ assert.deepEqual(data.data().result,{$objref:"secret",$rel:"="});
+ assert.equal(data.executable,false);assert.equal(await data.run(),null);assert.equal(data.lastReject.diagnostic,"ACCESS_DENIED");
+ data.edit('{"$obj":7,"$rel":"="}');assert.equal(data.apply(),true);assert.equal(await data.run(),null);
+ const exec=await openDocumentSession(reader,snapshot,{...selection,entry:"EXEC"});
+ const before=exec.sessionSnapshot;
+ assert.equal(await exec.run(),null);assert.equal(exec.lastReject.diagnostic,"GLOBAL_NOT_FOUND");assert.equal(exec.sessionSnapshot,before);
+ assert.deepEqual(reads,[[snapshot,"code"],[snapshot,"code"]]);assert.equal(writes,0);
+});
+test("I2-A04 actual worker transfer does not transfer snapshot authority",async()=>{
+ const p=new MemoryDocumentProvider({code:{$obj:7,$rel:"="}}),snapshot=await p.openSnapshot();
+ const source='import {parentPort,workerData} from "node:worker_threads";parentPort.postMessage(workerData)';
+ const clone=await new Promise((resolve,reject)=>{
+  const w=new Worker(new URL("data:text/javascript,"+encodeURIComponent(source)),{workerData:snapshot});
+  w.once("message",resolve);w.once("error",reject);
+ });
+ await assert.rejects(p.read(clone,"code"),e=>e.code==="INVALID_REFERENCE");
+ const s=await openDocumentSession(p,snapshot,{source:"code",readableDocumentIds:["code"],entry:"EXEC"});
+ assert.equal((await s.run()).result,7);
+});
+test("I2-A05 strict provider value admission and error redaction",async()=>{
+ const cycle={};cycle.self=cycle;
+ for(const value of [NaN,Infinity,undefined,1n,()=>0,cycle]){
+  await assert.rejects(openDocumentSession({async read(){return value}}, {},{source:"d",readableDocumentIds:["d"],entry:"EXEC"}),e=>e.code==="INVALID_REFERENCE");
+ }
+ await assert.rejects(openDocumentSession({async read(){throw portError("INTEGRITY_FAILURE","secret payload")}}, {},{source:"d",readableDocumentIds:["d"]}),e=>e.code==="INTEGRITY_FAILURE"&&!e.message.includes("secret"));
+});
+test("I2-A06 actual C2 mutation, adoption and snapshot isolation",async()=>{
+ const code=JSON.parse(examples["C2 filter / patch / filter"]);
+ const p=new MemoryDocumentProvider({code}),snapshot=await p.openSnapshot();
+ const selection={source:"code",readableDocumentIds:["code"],entry:"EXEC"};
+ const a=await openDocumentSession(p,snapshot,selection),b=await openDocumentSession(p,snapshot,selection);
+ const before=b.sessionSnapshot;
+ const first=await a.run();assert.deepEqual(first.result,[null]);a.adopt();
+ assert.equal(a.applied,first.program);assert.equal(JSON.parse(a.appliedText).filter.$sub.$rel,"is_null");
+ assert.equal(b.sessionSnapshot,before);assert.deepEqual(await p.read(snapshot,"code"),code);
+ const second=await a.run();assert.deepEqual(second.trace.filter(e=>e.op==="iterator-exit").map(e=>e.result),[[null],[null]]);
+ a.reset();const state=a.sessionSnapshot;
+ assert.equal(await a.run({maxTimeMs:1}),null);assert.equal(a.sessionSnapshot,state);
+ assert.equal(a.lastReject.diagnostic,"EXECUTION_TIMEOUT");
+});
+test("I2-A07 finite actual C2 mutation stress has no provider write or reread",async()=>{
+ const code={value:0,$rel:[...Array.from({length:64},(_,i)=>({$obj:i+1,$rel:"=",$subref:"$ent/value"})),{$objref:"$ent/value",$rel:"="}]};
+ const p=new MemoryDocumentProvider({code}),snapshot=await p.openSnapshot();let writes=0,reads=0;
+ const reader={read(...args){reads++;return p.read(...args)},commit(){writes++;throw Error("unexpected writer")}};
+ const s=await openDocumentSession(reader,snapshot,{source:"code",readableDocumentIds:["code"],entry:"EXEC"});
+ const r=await s.run();assert.equal(r.result,64);
+ assert.ok(r.trace.filter(e=>e.op==="copy"&&e.status==="OK").length>=64);
+ s.adopt();assert.equal((await s.run()).result,64);assert.equal(writes,0);assert.equal(reads,1);
+ assert.deepEqual(await p.read(snapshot,"code"),code);
+});
+
+test("I2-B01 aggregate provider admission refuses before later documents or worker",async()=>{
+ const reads=[],large=Array(60000).fill(0);
+ const reader={async read(_snapshot,id){reads.push(id);return id==="source"?null:large}};
+ await assert.rejects(openDocumentSession(reader,{},{
+  source:"source",bindings:{a:"a",b:"b",tail:"tail"},
+  readableDocumentIds:["source","a","b","tail"],entry:"EXEC"
+ }),e=>e.code==="RESOURCE_LIMIT");
+ assert.deepEqual(reads,["source","a","b"]);
+});
+test("I2-B02 equal provider payloads remain independent working occurrences",async()=>{
+ const code={$rel:[{$obj:9,$rel:"=",$subref:"left/n"},{$objref:"right/n",$rel:"="}]};
+ const p=new MemoryDocumentProvider({code,a:{n:1},b:{n:1}}),snapshot=await p.openSnapshot();
+ const s=await openDocumentSession(p,snapshot,{
+  source:"code",bindings:{left:"a",right:"b"},readableDocumentIds:["code","a","b"],entry:"EXEC"
+ });
+ const r=await s.run();assert.equal(r.result,1);
+ const {mo}=r.program.state;
+ const a=mo.relations.get(r.program.namespace.get("left")),b=mo.relations.get(r.program.namespace.get("right"));
+ assert.notEqual(a.target.id,b.target.id);
+ const member=e=>[...mo.relations.values()].find(x=>x.owner.sort==="N"&&x.owner.id===e.target.id&&x.label.kind==="key"&&x.label.value==="n");
+ const an=member(a).target.id,bn=member(b).target.id;
+ assert.notEqual(an,bn);assert.equal(mo.nodes.get(an).payload,9);assert.equal(mo.nodes.get(bn).payload,1);
+ s.adopt();assert.equal(s.applied,r.program);
+ assert.deepEqual(await p.read(snapshot,"a"),{n:1});assert.deepEqual(await p.read(snapshot,"b"),{n:1});
+});
+test("I2-B03 explicit EXEC authorizes selected working code; ungranted dynamic load rolls back",async()=>{
+ const code={$rel:"helper"},helper={$obj:7,$rel:"="};
+ const late={$rel:[{$obj:9,$rel:"=",$subref:"data/n"},{$ref:"ungranted"}]};
+ const p=new MemoryDocumentProvider({code,helper,late,data:{n:1},ungranted:{$obj:99,$rel:"="}}),snapshot=await p.openSnapshot();
+ const reads=[];let writes=0;
+ const reader={read(...args){reads.push(args[1]);return p.read(...args)},commit(){writes++;throw Error("unexpected writer")}};
+ const selection={source:"code",bindings:{helper:"helper"},readableDocumentIds:["code","helper"]};
+ const data=await openDocumentSession(reader,snapshot,selection);
+ assert.deepEqual(data.data().result,code);assert.equal(await data.run(),null);
+ assert.equal(data.lastReject.diagnostic,"ACCESS_DENIED");
+ const exec=await openDocumentSession(reader,snapshot,{...selection,entry:"EXEC"});
+ assert.equal((await exec.run()).result,7);
+ const s=await openDocumentSession(reader,snapshot,{source:"late",bindings:{data:"data"},readableDocumentIds:["late","data"],entry:"EXEC"});
+ const before=s.sessionSnapshot;
+ assert.equal(await s.run(),null);assert.equal(s.lastReject.diagnostic,"GLOBAL_NOT_FOUND");
+ assert.ok(s.lastReject.attemptedTrace.some(e=>e.op==="copy"&&e.status==="OK"));
+ assert.equal(s.sessionSnapshot,before);assert.equal(s.branch,null);assert.equal(s.history.length,0);
+ assert.deepEqual(await p.read(snapshot,"data"),{n:1});
+ assert.deepEqual(reads,["code","helper","code","helper","late","data"]);assert.equal(writes,0);
+});
+
+test("I2-C01 provider materialization rejects oversized text before later reads",async()=>{
+ const reads=[],large="x".repeat(4*1024*1024+1);
+ const reader={async read(_snapshot,id){reads.push(id);return id==="source"?null:large}};
+ await assert.rejects(openDocumentSession(reader,{},{
+  source:"source",bindings:{a:"a",b:"b",tail:"tail"},
+  readableDocumentIds:["source","a","b","tail"],entry:"EXEC"
+ }),e=>e.code==="RESOURCE_LIMIT");
+ assert.deepEqual(reads,["source","a","b"]);
+});
+test("I2-C02 actual worker message contains only selected detached working inputs",async t=>{
+ const p=new MemoryDocumentProvider({code:{$objref:"input/n",$rel:"="},data:{n:7},private:{secret:"not granted"}});
+ const snapshot=await p.openSnapshot(),messages=[];
+ const post=Worker.prototype.postMessage;
+ t.mock.method(Worker.prototype,"postMessage",function(value,...args){
+  messages.push(structuredClone(value));return post.call(this,value,...args);
+ });
+ const s=await openDocumentSession(p,snapshot,{
+  source:"code",bindings:{input:"data"},readableDocumentIds:["code","data"],entry:"EXEC"
+ });
+ assert.equal((await s.run()).result,7);assert.equal(messages.length,1);
+ const m=messages[0];
+ assert.deepEqual(Object.keys(m).sort(),["options","session"]);
+ assert.deepEqual(Object.keys(m.session).sort(),["allocator","host","namespace","numericTags","registry","registryTags","sourceRoot","state"]);
+ assert.deepEqual([...m.session.registry],[["input",{n:7}]]);
+ assert.equal(m.session.namespace.size,0);
+ assert.deepEqual(Object.keys(m.options).sort(),["clockProfile","countOperations","growthGrant","materialization","pc4Profile","s6bProfile"]);
+});
+test("I2-C03 malformed failed worker receipts refuse original W without publishing",async t=>{
+ const p=new MemoryDocumentProvider({code:{$obj:7,$rel:"="}}),snapshot=await p.openSnapshot();
+ const s=await openDocumentSession(p,snapshot,{source:"code",readableDocumentIds:["code"],entry:"EXEC"});
+ const before=s.sessionSnapshot,applied=s.applied;
+ for(const damage of [{attemptedTrace:"bad"},{result:1},{resultSlot:"bad"},{hostFrame:"bad"},{diagnostic:""}]){
+  const receipt={diagnostic:"NO_CONTROLLER",result:null,resultSlot:null,hostFrame:null,attemptedTrace:[],committedTrace:[],...damage};
+  t.mock.method(Worker.prototype,"postMessage",function(){queueMicrotask(()=>this.emit("message",receipt))});
+  try{
+   assert.equal(await s.run(),null);assert.equal(s.lastReject.diagnostic,"INVALID_EXECUTION_RECEIPT");
+   assert.deepEqual(s.lastReject.attemptedTrace,[]);assert.equal(s.applied,applied);
+   assert.equal(s.sessionSnapshot,before);assert.equal(s.branch,null);assert.equal(s.history.length,0);
+  }finally{t.mock.restoreAll()}
+ }
+ assert.equal((await s.run()).result,7);
+});
+test("I2-C04 late worker termination cannot publish successful receipt",async t=>{
+ let now=0;
+ const terminate=Worker.prototype.terminate;
+ t.mock.method(performance,"now",()=>now);
+ t.mock.method(Worker.prototype,"postMessage",function(){queueMicrotask(()=>this.emit("message",{ok:true}))});
+ t.mock.method(Worker.prototype,"terminate",async function(){
+  const result=await terminate.call(this);now=1001;return result;
+ });
+ const receipt=await runDeadlineWorker(new URL("../research/pc3-s5c1/execution-worker.mjs",import.meta.url),{},1000);
+ assert.deepEqual(receipt,{status:"EXECUTION_TIMEOUT"});
 });

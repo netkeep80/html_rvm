@@ -1,10 +1,11 @@
 import { snapshotPC2A1Session, createPC3S3Session, reconcilePC3NumericState, validateSessionPublication } from "../research/pc2/a1-contextual-json.mjs";
 import { executeC2Timed } from "../research/pc3-s5c1/deadline.mjs";
-import { cloneStrictJSON, parseJSONSource, sourceRanges } from "../src/strict-json.js";
+import { cloneStrictJSON, parseJSONSource, sourceRanges, requireDocumentId } from "../src/strict-json.js";
 import { N,P,Role,createMOState,executeMOAtomically,sameEndpoint } from "../src/mo-core.js";
 import { objectivateNaturalJSON,serializeE1State,deserializeE1State,createE1State,validateE1State,NATURAL_JSON_ROOT_SLOT } from "../research/pc1/e1-witness.mjs";
 import {locateVPath,projectionOccurrences} from "./mo-projection-sync.js";
 import {createWorkingSession} from "../src/working-session.js";
+import {portError} from "../src/document-port-error.js";
 
 // Authored C2 examples, never lowered from an old dialect at runtime.
 export const examples={
@@ -167,10 +168,42 @@ export function networkPresentation(program,{applied=null,roles={},sourceControl
  rest.forEach((e,i)=>positions.set(displayKey(e),{x:treeLayout?76+i%cols*160:95+i%cols*180,y:baseY+Math.floor(i/cols)*76}));
  return {records:shown,positions,total:records.length,treeLayout};
 }
-export function createUnifiedSession(text=examples.where,{model=null,registry={}}={}){
+// Trusted host boundary: one snapshot, explicit whole-document read grants,
+// and a separate session-level EXEC decision for the selected working model.
+// EXEC may interpret any selected data as C2 code, including self-modified
+// values; it is not a per-document provenance policy. DATA never runs.
+// No provider/handle is retained.
+export async function openDocumentSession(reader,snapshot,{source,bindings={},readableDocumentIds,entry="DATA"}={}){
+ if(!["DATA","EXEC"].includes(entry)||!Array.isArray(readableDocumentIds))throw portError("INVALID_REFERENCE","Invalid session admission");
+ const selection=cloneStrictJSON({source,bindings,readableDocumentIds});
+ if(!selection.bindings||typeof selection.bindings!=="object"||Array.isArray(selection.bindings))throw portError("INVALID_REFERENCE","Invalid logical bindings");
+ const allowed=new Set(selection.readableDocumentIds.map(requireDocumentId));
+ const ids=[requireDocumentId(selection.source)],names=Object.entries(selection.bindings);
+ for(const [name,id] of names){
+  requireDocumentId(name);requireDocumentId(id);
+  if(name.startsWith("$")||name.includes("/"))throw portError("INVALID_REFERENCE","Invalid logical name");
+  ids.push(id);
+ }
+ if(ids.length>10000)throw portError("RESOURCE_LIMIT","Too many working documents");
+ if(new Set(ids).size!==ids.length)throw portError("INVALID_REFERENCE","Duplicate document selection");
+ if(ids.some(id=>!allowed.has(id)))throw portError("ACCESS_DENIED","Document read not granted");
+ let working;
+ try{working=await createWorkingSession(reader,snapshot,ids,{maxTotalNodes:100000,maxTotalTextUnits:8*1024*1024})}
+ catch(e){
+  const code=["NOT_FOUND","INVALID_REFERENCE","SNAPSHOT_UNAVAILABLE","INTEGRITY_FAILURE","ACCESS_DENIED","RESOURCE_LIMIT","UNSUPPORTED","INTERNAL"].includes(e?.code)?e.code:"INTERNAL";
+  throw portError(code,"Document session materialization failed");
+ }
+ // The temporary, cumulatively bounded JSON session is not retained as
+ // mutable authority beside the N/P state.
+ const value=working.exportDocument(selection.source);
+ const registry=Object.fromEntries(names.map(([name,id])=>[name,working.exportDocument(id)]));
+ const model=createPC3S3Session(value,{registry});
+ return createUnifiedSession(JSON.stringify(value,null,2),{model,registry,allowExecution:entry==="EXEC"});
+}
+export function createUnifiedSession(text=examples.where,{model=null,registry={},allowExecution=true}={}){
  const initialRegistry=cloneStrictJSON(registry);
- let applied=model??parseSource(text,initialRegistry),appliedText=model?null:text,draft=appliedText;
- let branch=null,attempt=null,diagnostic=null,projectionDiagnostic=model?"MATHEMATICAL_EXAMPLE":null;
+ let applied=model??parseSource(text,initialRegistry),appliedText=model&&!model.numericTags?null:text,draft=appliedText;
+ let branch=null,attempt=null,diagnostic=null,projectionDiagnostic=model&&!model.numericTags?"MATHEMATICAL_EXAMPLE":null;
  let edits=[],runs=[],history=[],lastReject=null,projectionPartial=!!model;
  const layout=new Map();
  function reset(){
@@ -200,7 +233,8 @@ export function createUnifiedSession(text=examples.where,{model=null,registry={}
   const edit={kind:"edit",actions,outcome:t.outcome,trace:t.trace};edits.push(edit);history.push(edit);return t;
  }
  async function run({maxTimeMs=10000}={}){
-  guard();if(!applied.numericTags||!applied.state.mo.relations.has(NATURAL_JSON_ROOT_SLOT))throw Error("Natural JSON execution unavailable for this model");
+  guard();
+  if(allowExecution!==true){reset();rejectAttempt("run","ACCESS_DENIED");return null}if(!applied.numericTags||!applied.state.mo.relations.has(NATURAL_JSON_ROOT_SLOT))throw Error("Natural JSON execution unavailable for this model");
   reset();
   const input=applied,sourceText=appliedText,token={cancelled:false};
   attempt=token;
@@ -228,7 +262,7 @@ export function createUnifiedSession(text=examples.where,{model=null,registry={}
   get applied(){return applied},get branch(){return branch},get running(){return attempt!==null},
   get diagnostic(){return diagnostic},get projectionDiagnostic(){return projectionDiagnostic},
   get edits(){return edits.slice()},get runs(){return runs.slice()},get history(){return history.slice()},get lastReject(){return lastReject},
-  get executable(){return !!applied.numericTags&&applied.state.mo.relations.has(NATURAL_JSON_ROOT_SLOT)},
+  get executable(){return allowExecution===true&&!!applied.numericTags&&applied.state.mo.relations.has(NATURAL_JSON_ROOT_SLOT)},
   get sessionSnapshot(){return applied.numericTags?snapshotPC2A1Session(applied):null},
   get visible(){return branch?.program??applied},
   run,adopt,data,reset,

@@ -78,3 +78,29 @@ test("C08: working-session materialization cannot silently bypass an invalid han
   await assert.rejects(createWorkingSession(provider, {}, ["a"]), code("INVALID_REFERENCE"));
   await assert.rejects(createWorkingSession(provider, await provider.openSnapshot(), [123]), code("INVALID_REFERENCE"));
 });
+
+test("I2 aggregate materialization budget counts roots and members before later reads",async()=>{
+ const reads=[];
+ const reader={async read(_snapshot,id){reads.push(id);return id==="a"?[1,2]:{v:3}}};
+ const s=await createWorkingSession(reader,{},["a","b"],{maxTotalNodes:5});
+ assert.deepEqual(s.exportDocument("a"),[1,2]);assert.deepEqual(s.exportDocument("b"),{v:3});
+ assert.deepEqual(reads,["a","b"]);reads.length=0;
+ await assert.rejects(createWorkingSession(reader,{},["a","b","c"],{maxTotalNodes:4}),code("RESOURCE_LIMIT"));
+ assert.deepEqual(reads,["a","b"]);reads.length=0;
+ await assert.rejects(createWorkingSession(reader,{},["a","b"],{maxTotalNodes:3}),code("RESOURCE_LIMIT"));
+ assert.deepEqual(reads,["a"]);reads.length=0;
+ await assert.rejects(createWorkingSession(reader,{},["a"],{maxTotalNodes:NaN}),code("INVALID_REFERENCE"));
+ assert.deepEqual(reads,[]);
+});
+
+test("I2 aggregate text budget includes keys and UTF-16 string units",async()=>{
+ const reads=[];
+ const reader={async read(_snapshot,id){reads.push(id);return id==="a"?{"😀":"x"}:id==="b"?"yz":null}};
+ const s=await createWorkingSession(reader,{},["a","b","c"],{maxTotalTextUnits:5});
+ assert.deepEqual(s.exportDocument("a"),{"😀":"x"});assert.equal(s.exportDocument("b"),"yz");
+ assert.deepEqual(reads,["a","b","c"]);reads.length=0;
+ await assert.rejects(createWorkingSession(reader,{},["a","b","c"],{maxTotalTextUnits:4}),code("RESOURCE_LIMIT"));
+ assert.deepEqual(reads,["a","b"]);reads.length=0;
+ await assert.rejects(createWorkingSession(reader,{},["a"],{maxTotalTextUnits:-1}),code("INVALID_REFERENCE"));
+ assert.deepEqual(reads,[]);
+});
