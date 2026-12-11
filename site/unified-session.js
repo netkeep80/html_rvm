@@ -188,7 +188,7 @@ export async function openDocumentSession(reader,snapshot,{source,bindings={},re
  if(new Set(ids).size!==ids.length)throw portError("INVALID_REFERENCE","Duplicate document selection");
  if(ids.some(id=>!allowed.has(id)))throw portError("ACCESS_DENIED","Document read not granted");
  let working;
- try{working=await createWorkingSession(reader,snapshot,ids,{maxTotalNodes:100000})}
+ try{working=await createWorkingSession(reader,snapshot,ids,{maxTotalNodes:100000,maxTotalTextUnits:8*1024*1024})}
  catch(e){
   const code=["NOT_FOUND","INVALID_REFERENCE","SNAPSHOT_UNAVAILABLE","INTEGRITY_FAILURE","ACCESS_DENIED","RESOURCE_LIMIT","UNSUPPORTED","INTERNAL"].includes(e?.code)?e.code:"INTERNAL";
   throw portError(code,"Document session materialization failed");

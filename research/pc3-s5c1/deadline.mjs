@@ -17,6 +17,7 @@ export function runDeadlineWorker(url,request,maxTimeMs,{argv=[]}={}){
       settled=true;clearTimeout(timer);
       try{await worker?.terminate();}
       catch{if(status!=="EXECUTION_TIMEOUT")status="EXECUTION_WORKER_FAILED";}
+      if(performance.now()>=deadline)status="EXECUTION_TIMEOUT";
       resolve(status==="OK"?{status,value}:{status});
     };
     timer=setTimeout(()=>void finish("EXECUTION_TIMEOUT"),maxTimeMs);
@@ -58,7 +59,11 @@ export async function executePC3S4Timed(session,{maxTimeMs,materialization=4096,
 export async function executeC2Timed(session,{maxTimeMs,materialization=4096,countOperations=false,growthGrant}={}){
   const run=await executePC3S4Timed(session,{maxTimeMs,materialization,countOperations,growthGrant,
     pc4Profile:"role-forms-v1",clockProfile:"steady_clock/microseconds",s6bProfile:"exceptions-output-text"});
-  if(typeof run.diagnostic==="string")return run;
+  if(typeof run.diagnostic==="string"){
+    if(!run.diagnostic||run.result!==null||run.resultSlot!==null||run.hostFrame!==null||!Array.isArray(run.attemptedTrace))
+      return refused(session,"INVALID_EXECUTION_RECEIPT");
+    return run;
+  }
   try{
     if(run.diagnostic!==null||!Array.isArray(run.attemptedTrace))throw Error("INVALID_EXECUTION_RECEIPT");
     validateSessionPublication(run.session,null,run);

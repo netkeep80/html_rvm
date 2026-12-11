@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {Worker} from "node:worker_threads";
+import {runDeadlineWorker} from "../research/pc3-s5c1/deadline.mjs";
 import {MemoryDocumentProvider} from "../src/memory-document-provider.js";
 import {portError} from "../src/document-port-error.js";
 import {openDocumentSession,createUnifiedSession,examples,mathematicalExample,sourceRanges,sourceIdentityAt,rangesForIdentity,readDocumentDraft,readLocalJSON,networkPresentation,sourceOccurrenceInfo,occurrenceIdentity,incomingAttachments,createImportCoordinator} from "../site/unified-session.js";
@@ -502,4 +503,58 @@ test("I2-B03 explicit EXEC authorizes selected working code; ungranted dynamic l
  assert.equal(s.sessionSnapshot,before);assert.equal(s.branch,null);assert.equal(s.history.length,0);
  assert.deepEqual(await p.read(snapshot,"data"),{n:1});
  assert.deepEqual(reads,["code","helper","code","helper","late","data"]);assert.equal(writes,0);
+});
+
+test("I2-C01 provider materialization rejects oversized text before later reads",async()=>{
+ const reads=[],large="x".repeat(4*1024*1024+1);
+ const reader={async read(_snapshot,id){reads.push(id);return id==="source"?null:large}};
+ await assert.rejects(openDocumentSession(reader,{},{
+  source:"source",bindings:{a:"a",b:"b",tail:"tail"},
+  readableDocumentIds:["source","a","b","tail"],entry:"EXEC"
+ }),e=>e.code==="RESOURCE_LIMIT");
+ assert.deepEqual(reads,["source","a","b"]);
+});
+test("I2-C02 actual worker message contains only selected detached working inputs",async t=>{
+ const p=new MemoryDocumentProvider({code:{$objref:"input/n",$rel:"="},data:{n:7},private:{secret:"not granted"}});
+ const snapshot=await p.openSnapshot(),messages=[];
+ const post=Worker.prototype.postMessage;
+ t.mock.method(Worker.prototype,"postMessage",function(value,...args){
+  messages.push(structuredClone(value));return post.call(this,value,...args);
+ });
+ const s=await openDocumentSession(p,snapshot,{
+  source:"code",bindings:{input:"data"},readableDocumentIds:["code","data"],entry:"EXEC"
+ });
+ assert.equal((await s.run()).result,7);assert.equal(messages.length,1);
+ const m=messages[0];
+ assert.deepEqual(Object.keys(m).sort(),["options","session"]);
+ assert.deepEqual(Object.keys(m.session).sort(),["allocator","host","namespace","numericTags","registry","registryTags","sourceRoot","state"]);
+ assert.deepEqual([...m.session.registry],[["input",{n:7}]]);
+ assert.equal(m.session.namespace.size,0);
+ assert.deepEqual(Object.keys(m.options).sort(),["clockProfile","countOperations","growthGrant","materialization","pc4Profile","s6bProfile"]);
+});
+test("I2-C03 malformed failed worker receipts refuse original W without publishing",async t=>{
+ const p=new MemoryDocumentProvider({code:{$obj:7,$rel:"="}}),snapshot=await p.openSnapshot();
+ const s=await openDocumentSession(p,snapshot,{source:"code",readableDocumentIds:["code"],entry:"EXEC"});
+ const before=s.sessionSnapshot,applied=s.applied;
+ for(const damage of [{attemptedTrace:"bad"},{result:1},{resultSlot:"bad"},{hostFrame:"bad"},{diagnostic:""}]){
+  const receipt={diagnostic:"NO_CONTROLLER",result:null,resultSlot:null,hostFrame:null,attemptedTrace:[],committedTrace:[],...damage};
+  t.mock.method(Worker.prototype,"postMessage",function(){queueMicrotask(()=>this.emit("message",receipt))});
+  try{
+   assert.equal(await s.run(),null);assert.equal(s.lastReject.diagnostic,"INVALID_EXECUTION_RECEIPT");
+   assert.deepEqual(s.lastReject.attemptedTrace,[]);assert.equal(s.applied,applied);
+   assert.equal(s.sessionSnapshot,before);assert.equal(s.branch,null);assert.equal(s.history.length,0);
+  }finally{t.mock.restoreAll()}
+ }
+ assert.equal((await s.run()).result,7);
+});
+test("I2-C04 late worker termination cannot publish successful receipt",async t=>{
+ let now=0;
+ const terminate=Worker.prototype.terminate;
+ t.mock.method(performance,"now",()=>now);
+ t.mock.method(Worker.prototype,"postMessage",function(){queueMicrotask(()=>this.emit("message",{ok:true}))});
+ t.mock.method(Worker.prototype,"terminate",async function(){
+  const result=await terminate.call(this);now=1001;return result;
+ });
+ const receipt=await runDeadlineWorker(new URL("../research/pc3-s5c1/execution-worker.mjs",import.meta.url),{},1000);
+ assert.deepEqual(receipt,{status:"EXECUTION_TIMEOUT"});
 });
