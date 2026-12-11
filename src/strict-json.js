@@ -8,11 +8,15 @@ import { portError } from "./document-port-error.js";
  * This validates provider boundaries / explicit working-state exports, not
  * individual trusted in-memory operations performed by an RVM interpreter.
  */
-export function cloneStrictJSON(value, { maxDepth = 128, maxNodes = 100_000 } = {}) {
+export function cloneStrictJSON(value, { maxDepth = 128, maxNodes = 100_000, nodeBudget } = {}) {
+  // A trusted materializer may share the same finite budget across documents.
+  if (nodeBudget !== undefined && (!Number.isSafeInteger(nodeBudget?.remaining) || nodeBudget.remaining < 0)) {
+    throw portError("INVALID_REFERENCE", "Invalid JSON node budget");
+  }
   let visited = 0;
   const active = new WeakSet();
   function clone(node, depth) {
-    if (depth > maxDepth || ++visited > maxNodes) {
+    if (depth > maxDepth || ++visited > maxNodes || (nodeBudget && --nodeBudget.remaining < 0)) {
       throw portError("RESOURCE_LIMIT", "JSON traversal exceeds configured limits");
     }
     if (node === null || typeof node === "boolean" || typeof node === "string") {
@@ -39,7 +43,7 @@ export function cloneStrictJSON(value, { maxDepth = 128, maxNodes = 100_000 } = 
     try {
       const keys = Reflect.ownKeys(node);
       if (isArray) {
-        if (node.length > maxNodes) {
+        if (node.length > maxNodes || (nodeBudget && node.length > nodeBudget.remaining)) {
           throw portError("RESOURCE_LIMIT", "JSON array exceeds configured size limit");
         }
         if (keys.length !== node.length + 1) {
@@ -57,6 +61,9 @@ export function cloneStrictJSON(value, { maxDepth = 128, maxNodes = 100_000 } = 
           throw portError("INVALID_REFERENCE", "Invalid JSON array property");
         }
         return out;
+      }
+      if (nodeBudget && keys.length > nodeBudget.remaining) {
+        throw portError("RESOURCE_LIMIT", "JSON object exceeds remaining session budget");
       }
       const out = {};
       for (const key of keys) {

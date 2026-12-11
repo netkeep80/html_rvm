@@ -9,13 +9,17 @@ import { portError } from "./document-port-error.js";
  * Session mutations NEVER call reader.read(), writer.commit(), or a DBMS.
  * Source snapshot handles are used only during initial materialization.
  */
-export async function createWorkingSession(reader, snapshot, documentIds) {
+export async function createWorkingSession(reader, snapshot, documentIds, { maxTotalNodes } = {}) {
   if (!reader || typeof reader.read !== "function" || !Array.isArray(documentIds)) {
     throw portError("INVALID_REFERENCE", "Reader and documentIds are required");
   }
   if (documentIds.length > 10_000) {
     throw portError("RESOURCE_LIMIT", "Too many working documents");
   }
+  if (maxTotalNodes !== undefined && (!Number.isSafeInteger(maxTotalNodes) || maxTotalNodes < 1)) {
+    throw portError("INVALID_REFERENCE", "Invalid working session node limit");
+  }
+  const nodeBudget = maxTotalNodes === undefined ? undefined : { remaining: maxTotalNodes };
   const documents = new Map();
   for (const documentId of documentIds) {
     const id = requireDocumentId(documentId);
@@ -24,7 +28,10 @@ export async function createWorkingSession(reader, snapshot, documentIds) {
     }
     // Even for a third-party provider returning shared objects, materialize an
     // independent tree. A failure never exposes a partially created session.
-    documents.set(id, cloneStrictJSON(await reader.read(snapshot, id)));
+    if (nodeBudget?.remaining === 0) {
+      throw portError("RESOURCE_LIMIT", "Working session node limit exhausted");
+    }
+    documents.set(id, cloneStrictJSON(await reader.read(snapshot, id), { nodeBudget }));
   }
   function getMutableDocument(documentId) {
     const id = requireDocumentId(documentId);

@@ -457,3 +457,49 @@ test("I2-A07 finite actual C2 mutation stress has no provider write or reread",a
  s.adopt();assert.equal((await s.run()).result,64);assert.equal(writes,0);assert.equal(reads,1);
  assert.deepEqual(await p.read(snapshot,"code"),code);
 });
+
+test("I2-B01 aggregate provider admission refuses before later documents or worker",async()=>{
+ const reads=[],large=Array(60000).fill(0);
+ const reader={async read(_snapshot,id){reads.push(id);return id==="source"?null:large}};
+ await assert.rejects(openDocumentSession(reader,{},{
+  source:"source",bindings:{a:"a",b:"b",tail:"tail"},
+  readableDocumentIds:["source","a","b","tail"],entry:"EXEC"
+ }),e=>e.code==="RESOURCE_LIMIT");
+ assert.deepEqual(reads,["source","a","b"]);
+});
+test("I2-B02 equal provider payloads remain independent working occurrences",async()=>{
+ const code={$rel:[{$obj:9,$rel:"=",$subref:"left/n"},{$objref:"right/n",$rel:"="}]};
+ const p=new MemoryDocumentProvider({code,a:{n:1},b:{n:1}}),snapshot=await p.openSnapshot();
+ const s=await openDocumentSession(p,snapshot,{
+  source:"code",bindings:{left:"a",right:"b"},readableDocumentIds:["code","a","b"],entry:"EXEC"
+ });
+ const r=await s.run();assert.equal(r.result,1);
+ const {mo}=r.program.state;
+ const a=mo.relations.get(r.program.namespace.get("left")),b=mo.relations.get(r.program.namespace.get("right"));
+ assert.notEqual(a.target.id,b.target.id);
+ const member=e=>[...mo.relations.values()].find(x=>x.owner.sort==="N"&&x.owner.id===e.target.id&&x.label.kind==="key"&&x.label.value==="n");
+ const an=member(a).target.id,bn=member(b).target.id;
+ assert.notEqual(an,bn);assert.equal(mo.nodes.get(an).payload,9);assert.equal(mo.nodes.get(bn).payload,1);
+ s.adopt();assert.equal(s.applied,r.program);
+ assert.deepEqual(await p.read(snapshot,"a"),{n:1});assert.deepEqual(await p.read(snapshot,"b"),{n:1});
+});
+test("I2-B03 explicit EXEC authorizes selected working code; ungranted dynamic load rolls back",async()=>{
+ const code={$rel:"helper"},helper={$obj:7,$rel:"="};
+ const late={$rel:[{$obj:9,$rel:"=",$subref:"data/n"},{$ref:"ungranted"}]};
+ const p=new MemoryDocumentProvider({code,helper,late,data:{n:1},ungranted:{$obj:99,$rel:"="}}),snapshot=await p.openSnapshot();
+ const reads=[];let writes=0;
+ const reader={read(...args){reads.push(args[1]);return p.read(...args)},commit(){writes++;throw Error("unexpected writer")}};
+ const selection={source:"code",bindings:{helper:"helper"},readableDocumentIds:["code","helper"]};
+ const data=await openDocumentSession(reader,snapshot,selection);
+ assert.deepEqual(data.data().result,code);assert.equal(await data.run(),null);
+ assert.equal(data.lastReject.diagnostic,"ACCESS_DENIED");
+ const exec=await openDocumentSession(reader,snapshot,{...selection,entry:"EXEC"});
+ assert.equal((await exec.run()).result,7);
+ const s=await openDocumentSession(reader,snapshot,{source:"late",bindings:{data:"data"},readableDocumentIds:["late","data"],entry:"EXEC"});
+ const before=s.sessionSnapshot;
+ assert.equal(await s.run(),null);assert.equal(s.lastReject.diagnostic,"GLOBAL_NOT_FOUND");
+ assert.ok(s.lastReject.attemptedTrace.some(e=>e.op==="copy"&&e.status==="OK"));
+ assert.equal(s.sessionSnapshot,before);assert.equal(s.branch,null);assert.equal(s.history.length,0);
+ assert.deepEqual(await p.read(snapshot,"data"),{n:1});
+ assert.deepEqual(reads,["code","helper","code","helper","late","data"]);assert.equal(writes,0);
+});

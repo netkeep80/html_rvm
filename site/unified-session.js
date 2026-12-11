@@ -169,7 +169,10 @@ export function networkPresentation(program,{applied=null,roles={},sourceControl
  return {records:shown,positions,total:records.length,treeLayout};
 }
 // Trusted host boundary: one snapshot, explicit whole-document read grants,
-// and a separate session-level EXEC decision. No provider/handle is retained.
+// and a separate session-level EXEC decision for the selected working model.
+// EXEC may interpret any selected data as C2 code, including self-modified
+// values; it is not a per-document provenance policy. DATA never runs.
+// No provider/handle is retained.
 export async function openDocumentSession(reader,snapshot,{source,bindings={},readableDocumentIds,entry="DATA"}={}){
  if(!["DATA","EXEC"].includes(entry)||!Array.isArray(readableDocumentIds))throw portError("INVALID_REFERENCE","Invalid session admission");
  const selection=cloneStrictJSON({source,bindings,readableDocumentIds});
@@ -185,16 +188,15 @@ export async function openDocumentSession(reader,snapshot,{source,bindings={},re
  if(new Set(ids).size!==ids.length)throw portError("INVALID_REFERENCE","Duplicate document selection");
  if(ids.some(id=>!allowed.has(id)))throw portError("ACCESS_DENIED","Document read not granted");
  let working;
- try{working=await createWorkingSession(reader,snapshot,ids)}
+ try{working=await createWorkingSession(reader,snapshot,ids,{maxTotalNodes:100000})}
  catch(e){
   const code=["NOT_FOUND","INVALID_REFERENCE","SNAPSHOT_UNAVAILABLE","INTEGRITY_FAILURE","ACCESS_DENIED","RESOURCE_LIMIT","UNSUPPORTED","INTERNAL"].includes(e?.code)?e.code:"INTERNAL";
   throw portError(code,"Document session materialization failed");
  }
- // Bound the combined materialization as well as each document. The temporary
- // JSON session is not retained as mutable authority beside the N/P state.
+ // The temporary, cumulatively bounded JSON session is not retained as
+ // mutable authority beside the N/P state.
  const value=working.exportDocument(selection.source);
  const registry=Object.fromEntries(names.map(([name,id])=>[name,working.exportDocument(id)]));
- cloneStrictJSON({value,registry});
  const model=createPC3S3Session(value,{registry});
  return createUnifiedSession(JSON.stringify(value,null,2),{model,registry,allowExecution:entry==="EXEC"});
 }
